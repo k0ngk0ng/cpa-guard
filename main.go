@@ -51,28 +51,29 @@ var version = "dev"
 // milliseconds so the same values can be used from a Kubernetes ConfigMap or
 // a systemd EnvironmentFile.
 type Config struct {
-	ListenAddr            string
-	Upstream              *url.URL
-	MaxAttempts           int
-	MaxElapsed            time.Duration
-	MaxBodyBytes          int64
-	MemoryBodyBytes       int64
-	InitialBackoff        time.Duration
-	MaxBackoff            time.Duration
-	BackoffJitter         float64
-	RetryAfterCap         time.Duration
-	MaxResponseDrainBytes int64
-	MaxInflight           int
-	ConnectTimeout        time.Duration
-	HeaderTimeout         time.Duration
-	MetricsEnabled        bool
-	BodyDir               string
-	Debug                 bool
-	Retry429Enabled       bool
-	RetryStatuses         map[int]struct{}
-	ModelACL              modelACL
-	ModelRules            modelRules
-	RetryKeys             map[string]bool // nil allows all; an empty map disables retries
+	ListenAddr             string
+	Upstream               *url.URL
+	MaxAttempts            int
+	MaxElapsed             time.Duration
+	MaxBodyBytes           int64
+	MemoryBodyBytes        int64
+	InitialBackoff         time.Duration
+	MaxBackoff             time.Duration
+	BackoffJitter          float64
+	RetryAfterCap          time.Duration
+	MaxResponseDrainBytes  int64
+	MaxInflight            int
+	ConnectTimeout         time.Duration
+	HeaderTimeout          time.Duration
+	MetricsEnabled         bool
+	BodyDir                string
+	Debug                  bool
+	StreamRetryBufferBytes int
+	Retry429Enabled        bool
+	RetryStatuses          map[int]struct{}
+	ModelACL               modelACL
+	ModelRules             modelRules
+	RetryKeys              map[string]bool // nil allows all; an empty map disables retries
 }
 
 func loadConfig() (Config, error) {
@@ -107,6 +108,10 @@ func loadConfig() (Config, error) {
 	}
 	if memoryBody > maxBody {
 		memoryBody = maxBody
+	}
+	streamRetryBuffer, err := envInt("STREAM_RETRY_BUFFER_BYTES", defaultStreamRetryBufferBytes, 1, 64<<20)
+	if err != nil {
+		return Config{}, err
 	}
 	initialBackoff, err := envDurationMS("INITIAL_BACKOFF_MS", defaultInitialBackoff)
 	if err != nil {
@@ -167,28 +172,29 @@ func loadConfig() (Config, error) {
 	}
 
 	return Config{
-		ListenAddr:            listenAddr,
-		Upstream:              upstream,
-		MaxAttempts:           maxAttempts,
-		MaxElapsed:            maxElapsed,
-		MaxBodyBytes:          maxBody,
-		MemoryBodyBytes:       memoryBody,
-		InitialBackoff:        initialBackoff,
-		MaxBackoff:            maxBackoff,
-		BackoffJitter:         jitter,
-		RetryAfterCap:         retryAfterCap,
-		MaxResponseDrainBytes: drainBytes,
-		MaxInflight:           maxInflight,
-		ConnectTimeout:        connectTimeout,
-		HeaderTimeout:         headerTimeout,
-		MetricsEnabled:        envBool("METRICS_ENABLED", false),
-		BodyDir:               envString("BODY_DIR", os.TempDir()),
-		Debug:                 envBool("DEBUG", false),
-		Retry429Enabled:       envBool("RETRY_429_ENABLED", true),
-		RetryStatuses:         statuses,
-		ModelACL:              acl,
-		ModelRules:            rules,
-		RetryKeys:             retryKeys,
+		ListenAddr:             listenAddr,
+		Upstream:               upstream,
+		MaxAttempts:            maxAttempts,
+		MaxElapsed:             maxElapsed,
+		MaxBodyBytes:           maxBody,
+		MemoryBodyBytes:        memoryBody,
+		InitialBackoff:         initialBackoff,
+		MaxBackoff:             maxBackoff,
+		BackoffJitter:          jitter,
+		RetryAfterCap:          retryAfterCap,
+		MaxResponseDrainBytes:  drainBytes,
+		MaxInflight:            maxInflight,
+		ConnectTimeout:         connectTimeout,
+		HeaderTimeout:          headerTimeout,
+		MetricsEnabled:         envBool("METRICS_ENABLED", false),
+		BodyDir:                envString("BODY_DIR", os.TempDir()),
+		Debug:                  envBool("DEBUG", false),
+		StreamRetryBufferBytes: streamRetryBuffer,
+		Retry429Enabled:        envBool("RETRY_429_ENABLED", true),
+		RetryStatuses:          statuses,
+		ModelACL:               acl,
+		ModelRules:             rules,
+		RetryKeys:              retryKeys,
 	}, nil
 }
 
@@ -839,7 +845,7 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		}
 		streamError := false
 		if !retryable && incoming.Method == http.MethodPost && incoming.URL.Path == "/v1/responses" && maxAttempts > 1 {
-			streamError = retryableErrorStream(response)
+			streamError = retryableErrorStream(response, p.cfg.StreamRetryBufferBytes)
 		}
 		if !retryable && !streamError {
 			status, copyErr := forwardResponse(w, response, attempt)

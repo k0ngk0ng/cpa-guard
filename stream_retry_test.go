@@ -87,6 +87,7 @@ func TestCapacityStreamHTTP(t *testing.T) {
 			}))
 			defer upstream.Close()
 			cfg := testConfig(t, upstream.URL)
+			cfg.StreamRetryBufferBytes = 65536
 			cfg.MaxAttempts = 3
 			if tc.disabled {
 				cfg.RetryKeys = map[string]bool{}

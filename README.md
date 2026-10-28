@@ -24,6 +24,7 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | `MAX_ATTEMPTS` | `100` | Total attempts, capped at 500 |
 | `MAX_ELAPSED_MS` | `3300000` in the example | Overall retry budget |
 | `RETRY_STATUSES` | `502,503,504` | Other HTTP statuses retried before output starts |
+| `STREAM_RETRY_BUFFER_BYTES` | `1048576` | Maximum buffered SSE bytes before passthrough; valid range 1–67108864 |
 | `RETRY_429_ENABLED` | `true` | Independently enable HTTP 429 retries; `false` disables them even if `RETRY_STATUSES` contains 429 |
 | `MEMORY_BODY_BYTES` | `2097152` | Keep small replay bodies in memory; larger ones use `BODY_DIR` |
 | `BODY_DIR` | `/home/cliproxy/cpa-guard/tmp` | Temporary request-body spool |
@@ -192,20 +193,26 @@ For `POST /v1/responses`, cpa-guard also retries an HTTP 200 SSE stream when
 `response.failed` or `error` reports `server_is_overloaded` or `server_error`
 before output is delivered to the client.
 The existing retry-key policy, attempt limit, elapsed budget, and backoff apply.
-Initial lifecycle events, `response.metadata`, `keepalive` heartbeats, SSE comments, and incomplete
-`custom_tool_call` / `function_call` items and their matching input/argument deltas
-are buffered, up to 64 KiB total. A retryable error during this phase discards the
-buffer and retries without exposing partial tool input to the client.
-Tool input/arguments completion or item completion releases the buffer immediately;
-text output, unknown events, malformed payloads, other errors, EOF, or the buffer
-limit also switch to passthrough. After passthrough starts, the stream is never
-retried, preventing replay of tool calls already delivered to the client. Exhausted attempts return the final original stream,
-including its HTTP 200 status and error event. Non-streaming JSON is unchanged.
-Buffering delays initial events and tool-input deltas until completion or another
-passthrough condition; tool calls larger than the buffer limit cannot be retried.
+Initial lifecycle events, `response.metadata`, `keepalive` heartbeats, SSE comments,
+reasoning items and their text/summary events, and incomplete `custom_tool_call` /
+`function_call` items with matching input/argument deltas are buffered. The limit
+is `STREAM_RETRY_BUFFER_BYTES` (1 MiB by default). A retryable error during this
+phase discards the buffer and retries without exposing the failed attempt.
+Completed reasoning items remain buffered. Tool input/argument completion or a
+completed non-reasoning item releases the buffer immediately; text output,
+unknown events, malformed payloads, other errors, EOF, or the byte limit also
+switch to passthrough. After passthrough starts, the stream is never retried,
+preventing replay of tool calls already delivered to the client. Exhausted
+attempts return the final original stream, including its HTTP 200 status and
+error event. Non-streaming JSON is unchanged.
+
+Reasoning summaries and tool-input deltas appear later because they are buffered.
+Increasing the limit allows longer reasoning phases to be retried, at the cost
+of additional memory per in-flight request. Responses that cross the limit
+switch to passthrough and cannot be retried after that point.
 
 Reproduce the HTTP-chain regression tests with:
 
 ```sh
-go test -run TestCapacityStreamHTTP -v ./...
+go test -run 'TestCapacityStreamHTTP|TestReasoningStreamHTTP|TestStreamRetryBufferConfigInvalid' -v ./...
 ```
