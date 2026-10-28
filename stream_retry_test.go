@@ -25,6 +25,7 @@ func TestCapacityStreamHTTP(t *testing.T) {
 	custom := toolStart("custom_tool_call") + toolDelta("response.custom_tool_call_input.delta", "tool-1")
 	function := toolStart("function_call") + toolDelta("response.function_call_arguments.delta", "tool-1")
 	metadata := frame(map[string]any{"type": "response.metadata"})
+	keepalive := "event: keepalive\n" + frame(map[string]any{"type": "keepalive", "sequence_number": 2})
 	customDone := frame(map[string]any{"type": "response.custom_tool_call_input.done", "item_id": "tool-1", "output_index": 0, "input": "complete"})
 	itemDone := frame(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": map[string]any{"id": "tool-1", "type": "custom_tool_call", "status": "completed"}})
 	for _, tc := range []struct {
@@ -33,6 +34,15 @@ func TestCapacityStreamHTTP(t *testing.T) {
 		want              int
 	}{
 		{"capacity_then_success", prelude + failure, false, false, 2},
+		{"keepalive_capacity_retry", prelude + keepalive + metadata + failure, false, false, 2},
+		{"keepalive_server_error_retry", prelude + keepalive + strings.ReplaceAll(failure, "server_is_overloaded", "server_error"), false, false, 2},
+		{"keepalive_partial_tool_retry", prelude + custom + keepalive + failure, false, false, 2},
+		{"keepalive_exhausted", prelude + keepalive + failure, false, true, 3},
+		{"keepalive_disabled", prelude + keepalive + failure, true, false, 1},
+		{"keepalive_success", prelude + keepalive + success, false, false, 1},
+		{"keepalive_after_output", prelude + success + keepalive + failure, false, false, 1},
+		{"keepalive_other_error", prelude + keepalive + strings.ReplaceAll(failure, "server_is_overloaded", "invalid_api_key"), false, false, 1},
+		{"keepalive_limit", prelude + strings.Repeat(keepalive, 2000) + failure, false, false, 1},
 		{"partial_custom_retry", prelude + custom + metadata + failure, false, false, 2},
 		{"partial_function_retry", prelude + function + failure, false, false, 2},
 		{"partial_server_error_retry", prelude + custom + strings.ReplaceAll(failure, "server_is_overloaded", "server_error"), false, false, 2},

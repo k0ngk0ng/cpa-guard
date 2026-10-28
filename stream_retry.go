@@ -102,8 +102,8 @@ func retryableErrorStream(response *http.Response) bool {
 					if !exists || tool.id != event.ItemID || tool.kind != kind {
 						return false
 					}
-				case "response.metadata":
-					// Diagnostic metadata carries no executable tool input.
+				case "response.metadata", "keepalive":
+					// Diagnostic metadata and heartbeats carry no executable tool input.
 				default:
 					// This includes input/arguments.done and output_item.done: once
 					// a complete call can reach the client, never replay it.

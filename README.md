@@ -23,7 +23,8 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | `MODEL_ACL_FILE` | `model-acl.toml` | ACL file in the working directory; optional path override (legacy JSON also supported) |
 | `MAX_ATTEMPTS` | `100` | Total attempts, capped at 500 |
 | `MAX_ELAPSED_MS` | `3300000` in the example | Overall retry budget |
-| `RETRY_STATUSES` | `502,503,504` | Statuses retried before output starts |
+| `RETRY_STATUSES` | `502,503,504` | Other HTTP statuses retried before output starts |
+| `RETRY_429_ENABLED` | `true` | Independently enable HTTP 429 retries; `false` disables them even if `RETRY_STATUSES` contains 429 |
 | `MEMORY_BODY_BYTES` | `2097152` | Keep small replay bodies in memory; larger ones use `BODY_DIR` |
 | `BODY_DIR` | `/home/cliproxy/cpa-guard/tmp` | Temporary request-body spool |
 | `DEBUG` | `false` | Log safe request-body failure diagnostics; never logs bodies or authorization headers |
@@ -179,13 +180,19 @@ It does not read or modify the gateway configuration. The installer only creates
 Port `8217` is plain HTTP for the internal ingress-to-host hop; keep it
 firewalled to your ingress/network ranges.
 
+HTTP 429 retries use `RETRY_429_ENABLED` independently of `RETRY_STATUSES`,
+including when an existing deployment explicitly configures only 50x statuses.
+The retry-key policy, attempt/elapsed budgets, and `Retry-After` handling
+(including `RETRY_AFTER_CAP_MS`) still apply. This switch controls HTTP 429 only;
+it does not classify rate-limit errors embedded in HTTP 200 SSE payloads.
+
 ### Transient errors inside HTTP 200 streams
 
 For `POST /v1/responses`, cpa-guard also retries an HTTP 200 SSE stream when
 `response.failed` or `error` reports `server_is_overloaded` or `server_error`
 before output is delivered to the client.
 The existing retry-key policy, attempt limit, elapsed budget, and backoff apply.
-Initial lifecycle events, `response.metadata`, SSE comments, and incomplete
+Initial lifecycle events, `response.metadata`, `keepalive` heartbeats, SSE comments, and incomplete
 `custom_tool_call` / `function_call` items and their matching input/argument deltas
 are buffered, up to 64 KiB total. A retryable error during this phase discards the
 buffer and retries without exposing partial tool input to the client.

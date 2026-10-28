@@ -68,6 +68,7 @@ type Config struct {
 	MetricsEnabled        bool
 	BodyDir               string
 	Debug                 bool
+	Retry429Enabled       bool
 	RetryStatuses         map[int]struct{}
 	ModelACL              modelACL
 	ModelRules            modelRules
@@ -183,6 +184,7 @@ func loadConfig() (Config, error) {
 		MetricsEnabled:        envBool("METRICS_ENABLED", false),
 		BodyDir:               envString("BODY_DIR", os.TempDir()),
 		Debug:                 envBool("DEBUG", false),
+		Retry429Enabled:       envBool("RETRY_429_ENABLED", true),
 		RetryStatuses:         statuses,
 		ModelACL:              acl,
 		ModelRules:            rules,
@@ -832,6 +834,9 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 			}
 		}
 		_, retryable := p.cfg.RetryStatuses[response.StatusCode]
+		if response.StatusCode == http.StatusTooManyRequests {
+			retryable = p.cfg.Retry429Enabled
+		}
 		streamError := false
 		if !retryable && incoming.Method == http.MethodPost && incoming.URL.Path == "/v1/responses" && maxAttempts > 1 {
 			streamError = retryableErrorStream(response)
