@@ -6,6 +6,8 @@
 Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 ```
 
+For local text masking, point the client at Pagor Mask on port 8318. Mask redacts the request before forwarding it to cpa-guard on port 8217 and restores placeholders in the response. Each configured provider uses its own upstream credential. CPA evaluates its model ACL against that credential. Clients sharing an upstream credential share its CPA permissions. The standard release includes separate Linux binaries for Mask, and the optional offline model has its own download. [Pagor Mask setup](modules/pagor-mask/README.md)
+
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
 `MAX_ATTEMPTS` is the total number of attempts, including the first one. It is intentionally capped at 500. Retries use exponential backoff with jitter and honor a bounded `Retry-After`. `MAX_ELAPSED_MS` is a second safety budget; a client-side timeout or cancellation still wins and cannot be overridden by this proxy.

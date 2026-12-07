@@ -1,0 +1,27 @@
+{
+  "listen": "127.0.0.1:8318",
+  "mask_key_env": "PAGOR_MASK_SEED",
+  "clients": {
+    "example-customer": "PAGOR_MASK_CLIENT_KEY"
+  },
+  "upstreams": {
+    "openai": {
+      "base_url": "http://127.0.0.1:8217",
+      "key_env": "CPA_API_KEY",
+      "models": {
+        "private-chat": "gpt-4.1-mini"
+      }
+    }
+  },
+  "policy": {
+    "words": ["夜莺计划"],
+    "ignore_case": false,
+    "whole_words": false,
+    "rules": [
+      { "kind": "EMPLOYEE", "pattern": "EMP-[0-9]{6}" },
+      { "kind": "EMBARGO", "pattern": "禁止外发", "action": "block" }
+    ],
+    "allow": [],
+    "allow_attachments": false
+  }
+}

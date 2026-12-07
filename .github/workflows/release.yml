@@ -9,6 +9,11 @@ permissions:
   contents: write
 
 jobs:
+  mask:
+    uses: ./.github/workflows/mask.yml
+    with:
+      package: true
+
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -84,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, mask]
     runs-on: ubuntu-latest
     steps:
       - name: Download release archives

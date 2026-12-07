@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  mask:
+    uses: ./.github/workflows/mask.yml
+
   test:
     runs-on: ubuntu-latest
     steps:

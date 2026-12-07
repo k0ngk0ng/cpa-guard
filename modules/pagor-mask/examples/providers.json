@@ -1,0 +1,11 @@
+{
+  "listen": "127.0.0.1:8318",
+  "mask_key_env": "PAGOR_MASK_SEED",
+  "clients": {"customer-a": "PAGOR_MASK_CLIENT_A", "customer-b": "PAGOR_MASK_CLIENT_B"},
+  "policy": {"words": ["夜莺计划"]},
+  "upstreams": {
+    "openai": {"base_url": "https://api.openai.com", "key_env": "OPENAI_API_KEY"},
+    "anthropic": {"base_url": "https://api.anthropic.com", "key_env": "ANTHROPIC_API_KEY"},
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com", "key_env": "GEMINI_API_KEY"}
+  }
+}
