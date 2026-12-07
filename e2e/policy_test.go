@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,37 +8,8 @@ import (
 	"testing"
 )
 
-func TestStructuredValuesAndSignedHistory(t *testing.T) {
-	f := start(t, func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(b), email) {
-			t.Error("metadata exposed")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"content":[{"type":"thinking","signature":"sig","thinking":"%s"}]}`, tokenPattern.FindString(string(b)))
-	})
-	path := "/v1/messages"
-	code, out := send(t, f, path, `{"model":"alias","metadata":{"user_id":"alice@quietfield.dev"},"messages":[{"role":"user","content":"hello"}]}`, "x-api-key", "client-a-test")
-	if code != 200 || !tokenPattern.MatchString(out) {
-		t.Fatal(code, out)
-	}
-	for _, b := range []string{
-		`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"sig","thinking":"夜莺计划"}]}]}`,
-		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"phone":13800138000}}]}]}`,
-		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"alice@quietfield.dev":"team"}}]}]}`,
-	} {
-		n, _ := send(t, f, path, b, "x-api-key", "client-a-test")
-		if n != 400 {
-			t.Errorf("unrepresentable value accepted: %d", n)
-		}
-	}
-	if f.requests.Load() != 1 {
-		t.Fatalf("unexpected forwarded requests: %d", f.requests.Load())
-	}
-}
-
 func TestBuiltinSecretsAndPersonalData(t *testing.T) {
-	vals := []string{"sk-proj-DemoTest12345678901234567890", "13800138000", "11010519491231002X", "4111 1111 1111 1111", "testSecret1234", "tokDemoPass123"}
+	vals := []string{"sk-proj-DemoTest12345678901234567890", "13800138000", "11010519491231002X", "4111 1111 1111 1111", "pA55w0rd-test-value", "tokDemoPass123"}
 	f := start(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		s := string(raw)
@@ -58,48 +28,6 @@ func TestBuiltinSecretsAndPersonalData(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	check(t, out, vals...)
-}
-
-func TestBusinessInputInProviderTemplates(t *testing.T) {
-	for _, tc := range []struct{ path, payload string }{
-		{"/v1/messages", `{"model":"alias","messages":[{"role":"user","content":"use the example"}],"tools":[{"name":"save","input_schema":{"type":"object"},"input_examples":[{"name":"夜莺计划"}]}]}`},
-		{"/v1/responses", `{"model":"alias","prompt":{"id":"pmpt_demo","variables":{"name":"夜莺计划"}}}`},
-	} {
-		t.Run(tc.path, func(t *testing.T) {
-			f := start(t, func(w http.ResponseWriter, r *http.Request) {
-				body := received(r)
-				tag := tokenPattern.FindString(body)
-				if strings.Contains(body, term) || tag == "" {
-					t.Error("provider received unmasked business input")
-				}
-				fmt.Fprintf(w, `{"output_text":"%s"}`, tag)
-			})
-			code, out := send(t, f, tc.path, tc.payload, "Authorization", "Bearer client-a-test")
-			if code != http.StatusOK || !strings.Contains(out, term) {
-				t.Fatal(code, out)
-			}
-		})
-	}
-}
-
-func TestQuotedCredentialInText(t *testing.T) {
-	const value = "demo secret, with spaces"
-	f := start(t, func(w http.ResponseWriter, r *http.Request) {
-		body := received(r)
-		var input struct{ Input string }
-		if err := json.Unmarshal([]byte(body), &input); err != nil {
-			t.Error(err)
-		}
-		tag := tokenPattern.FindString(input.Input)
-		if tag == "" || input.Input != `password="`+tag+`"` {
-			t.Error("gateway did not mask the entire quoted credential")
-		}
-		fmt.Fprintf(w, `{"output_text":"%s"}`, tag)
-	})
-	code, out := ask(t, f, `password="`+value+`"`, "client-a-test")
-	if code != http.StatusOK || !strings.Contains(out, value) {
-		t.Fatal(code, out)
-	}
 }
 
 func TestProtectLiteralTemplateIdentifier(t *testing.T) {

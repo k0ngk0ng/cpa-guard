@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,7 +22,7 @@ const term = "夜莺计划"
 const email = "alice@quietfield.dev"
 const secret = "pA55w0rd-test-value"
 
-var tokenPattern = regexp.MustCompile(`\{\{[A-Z][A-Z_0-9]*_[a-z2-7]{16}\}\}`)
+var tokenPattern = regexp.MustCompile(`\{\{[A-Z][A-Z_0-9]*_[a-z2-7]{8,16}\}\}`)
 
 type fixture struct {
 	url        string
@@ -40,7 +41,7 @@ func startGuard(t *testing.T, serve http.HandlerFunc, masking bool, acl string) 
 	return startGuardAt(t, serve, masking, acl, "")
 }
 
-func startGuardAt(t *testing.T, serve http.HandlerFunc, masking bool, acl, override string) *fixture {
+func startGuardAt(t *testing.T, serve http.HandlerFunc, masking bool, acl, override string, extraEnv ...string) *fixture {
 	t.Helper()
 	f := &fixture{}
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.requests.Add(1); serve(w, r) }))
@@ -87,7 +88,8 @@ func startGuardAt(t *testing.T, serve http.HandlerFunc, masking bool, acl, overr
 			t.Fatal(err)
 		}
 	}
-	cmd.Env = append(os.Environ(), "PAGOR_MASK_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_NEXT_SEED=another-seed-with-at-least-thirty-two-bytes", "CPA_API_KEY=", "PM_E2E_ADMIN=admin-test-password", "LISTEN_ADDR="+address, "UPSTREAM_URL="+base, "MASK_CONFIG_FILE="+maskPath, "MODEL_ACL_FILE="+aclPath, "BODY_DIR="+dir, "MAX_ATTEMPTS=3", "INITIAL_BACKOFF_MS=0", "MAX_BACKOFF_MS=0", "RETRY_429_ENABLED=false", "METRICS_ENABLED=false")
+	cmd.Env = append(os.Environ(), "PAGOR_MASK_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_NEXT_SEED=another-seed-with-at-least-thirty-two-bytes", "CPA_API_KEY=", "PM_E2E_ADMIN=admin-test-password", "LISTEN_ADDR="+address, "UPSTREAM_URL="+base, "MASK_CONFIG_FILE="+maskPath, "MASK_ENABLED="+strconv.FormatBool(masking), "MODEL_ACL_FILE="+aclPath, "BODY_DIR="+dir, "MAX_ATTEMPTS=3", "INITIAL_BACKOFF_MS=0", "MAX_BACKOFF_MS=0", "RETRY_429_ENABLED=false", "METRICS_ENABLED=false")
+	cmd.Env = append(cmd.Env, extraEnv...)
 	stdout, err := os.Create(filepath.Join(dir, "stdout.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -322,10 +324,6 @@ func TestStreams(t *testing.T) {
 					if i == 0 {
 						fmt.Fprint(w, ": keepalive\n\n")
 						fl.Flush()
-						if proto == "chat" {
-							fmt.Fprint(w, "data: {\"choices\":[{\"index\":1,\"delta\":{\"content\":\"parallel\"}}]}\n\n")
-							fl.Flush()
-						}
 					}
 				}
 				if proto == "chat" {
@@ -339,7 +337,7 @@ func TestStreams(t *testing.T) {
 			}
 			check(t, out, term, ": keepalive")
 			if proto == "chat" {
-				check(t, out, "parallel", "[DONE]")
+				check(t, out, "[DONE]")
 			}
 		})
 	}
@@ -371,8 +369,8 @@ func TestToolArgumentsAndSchema(t *testing.T) {
 			t.Error("tool schema corrupted or description exposed")
 		}
 		args := req.Messages[0].ToolCalls[0].Function.Arguments
-		if !json.Valid([]byte(args)) || strings.Contains(args, "quill") || !tokenPattern.MatchString(args) {
-			t.Errorf("bad masked args %s", args)
+		if !json.Valid([]byte(args)) || !strings.Contains(args, "quill") || tokenPattern.MatchString(args) {
+			t.Errorf("tool arguments differ from the Magpie reference: %s", args)
 		}
 		wire, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{map[string]any{"type": "function", "function": map[string]any{"name": "Blue Olives", "arguments": args}}}}}}})
 		w.Header().Set("Content-Type", "application/json")

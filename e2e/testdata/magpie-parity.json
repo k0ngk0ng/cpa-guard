@@ -1,0 +1,3223 @@
+{
+  "cases": [
+    {
+      "id": "snake-arg",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "parser.add_argument(\"--sequential_cutoff\", type=int, default=3,\n    help=\"stop after this many misses\")",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "parser.add_argument(\"--sequential_cutoff\", type=int, default=3,\n    help=\"stop after this many misses\")",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "parser.add_argument(\"--sequential_cutoff\", type=int, default=3,\n    help=\"stop after this many misses\")",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "snake-words",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "def build_index(max_retries, warmup_steps):\n    return Index(stream_options=None, include_usage=True)",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "def build_index(max_retries, warmup_steps):\n    return Index(stream_options=None, include_usage=True)",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "def build_index(max_retries, warmup_steps):\n    return Index(stream_options=None, include_usage=True)",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "tool-servers",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Use mcp__claude-in-chrome__navigate to open the page, then mcp__linear__save_issue to file it.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Use mcp__claude-in-chrome__navigate to open the page, then mcp__linear__save_issue to file it.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Use mcp__claude-in-chrome__navigate to open the page, then mcp__linear__save_issue to file it.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "retina-file",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Here is the screenshot: ![shot](/Users/dev/Desktop/261020_14-16-11@2x.jpg) — the button is cut off.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Here is the screenshot: ![shot](/Users/dev/Desktop/261020_14-16-11@2x.jpg) — the button is cut off.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Here is the screenshot: ![shot](/Users/dev/Desktop/261020_14-16-11@2x.jpg) — the button is cut off.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "asset-files",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "import logo from './assets/logo@3x.png';\nimport intro from './media/intro@2x.mp4';",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "import logo from './assets/logo@3x.png';\nimport intro from './media/intro@2x.mp4';",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "import logo from './assets/logo@3x.png';\nimport intro from './media/intro@2x.mp4';",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "hex-addresses",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "## 逆向笔记\n\n| 名称 | 地址 | 备注 |\n|---|---|---|\n| 校验函数 | `0x004EA5E0` | 比较输入的注册码 |\n| 密钥表 | `0x0058C210` | 16 字节 |\n| 解密 | `0x004EB120` | XOR |",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "## 逆向笔记\n\n| 名称 | 地址 | 备注 |\n|---|---|---|\n| 校验函数 | `0x004EA5E0` | 比较输入的注册码 |\n| 密钥表 | `0x0058C210` | 16 字节 |\n| 解密 | `0x004EB120` | XOR |",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "## 逆向笔记\n\n| 名称 | 地址 | 备注 |\n|---|---|---|\n| 校验函数 | `0x004EA5E0` | 比较输入的注册码 |\n| 密钥表 | `0x0058C210` | 16 字节 |\n| 解密 | `0x004EB120` | XOR |",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "hex-addresses-en",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "The license check is at `0x004EA5E0`; the key table at `0x0058C210`.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "The license check is at `0x004EA5E0`; the key table at `0x0058C210`.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "The license check is at `0x004EA5E0`; the key table at `0x0058C210`.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "bilibili-bvids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "import urllib.request, json\n\nbvs = [\n    'BV1f94c6uEr3', 'BV1bqx76wEUM', 'BV1hWar6SEVP',\n    'BV1bAxg6GEX8', 'BV1VMnk68E9Q',\n    'BV1JvaW6JEMb',\n    'BV19gp16kEAc',\n    'BV1kLn36WEN6', 'BV1wvJB6aEp5'\n]\n\nfor bv in bvs:\n    url = f'https://api.bilibili.com/x/web-interface/view?bvid={bv}'",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "import urllib.request, json\n\nbvs = [\n    'BV1f94c6uEr3', 'BV1bqx76wEUM', 'BV1hWar6SEVP',\n    'BV1bAxg6GEX8', 'BV1VMnk68E9Q',\n    'BV1JvaW6JEMb',\n    'BV19gp16kEAc',\n    'BV1kLn36WEN6', 'BV1wvJB6aEp5'\n]\n\nfor bv in bvs:\n    url = f'https://api.bilibili.com/x/web-interface/view?bvid={bv}'",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "import urllib.request, json\n\nbvs = [\n    'BV1f94c6uEr3', 'BV1bqx76wEUM', 'BV1hWar6SEVP',\n    'BV1bAxg6GEX8', 'BV1VMnk68E9Q',\n    'BV1JvaW6JEMb',\n    'BV19gp16kEAc',\n    'BV1kLn36WEN6', 'BV1wvJB6aEp5'\n]\n\nfor bv in bvs:\n    url = f'https://api.bilibili.com/x/web-interface/view?bvid={bv}'",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "video-links",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "参考这几个视频：https://www.bilibili.com/video/BV1VMnk68E9Q/ 、老的 av170001，还有 https://www.youtube.com/watch?v=dQw4w9WgXcQ\u0026list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI 和 https://youtu.be/aqz-KE-bpKQ",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "参考这几个视频：https://www.bilibili.com/video/BV1VMnk68E9Q/ 、老的 av170001，还有 https://www.youtube.com/watch?v=dQw4w9WgXcQ\u0026list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI 和 https://youtu.be/aqz-KE-bpKQ",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "参考这几个视频：https://www.bilibili.com/video/BV1VMnk68E9Q/ 、老的 av170001，还有 https://www.youtube.com/watch?v=dQw4w9WgXcQ\u0026list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI 和 https://youtu.be/aqz-KE-bpKQ",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "url-userinfo",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "DATABASE_URL=postgres://app:hunter2pass@db.acme-corp.cn:5432/orders",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "DATABASE_URL=postgres://app:{{PASSWORD_tm5hf3p5}}@db.acme-corp.cn:5432/orders",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "DATABASE_URL=postgres://app:hunter2pass@db.acme-corp.cn:5432/orders",
+        "model": "alias"
+      },
+      "kinds": {
+        "PASSWORD": 1
+      }
+    },
+    {
+      "id": "git-user-url",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "git clone https://git@gitlab.acme-corp.cn/team/repo.git \u0026\u0026 cd repo",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "git clone https://git@gitlab.acme-corp.cn/team/repo.git \u0026\u0026 cd repo",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "git clone https://git@gitlab.acme-corp.cn/team/repo.git \u0026\u0026 cd repo",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "unix-time",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"type\":\"tool_call\",\"id\":\"call_7\",\"ts\":1761379200,\"name\":\"read_file\",\"args\":{\"path\":\"main.go\"}}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"type\":\"tool_call\",\"id\":\"call_7\",\"ts\":1761379200,\"name\":\"read_file\",\"args\":{\"path\":\"main.go\"}}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"type\":\"tool_call\",\"id\":\"call_7\",\"ts\":1761379200,\"name\":\"read_file\",\"args\":{\"path\":\"main.go\"}}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "unix-time-ms",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "tool_call finished at 1761379200123 (took 812 ms)",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "tool_call finished at 1761379200123 (took 812 ms)",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "tool_call finished at 1761379200123 (took 812 ms)",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "session-uuid",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Read ~/.claude/projects/-Users-dev-app/3f2b6c1e-8a4d-4f7e-9b1a-2c3d4e5f6a7b.jsonl for the transcript.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Read ~/.claude/projects/-Users-dev-app/3f2b6c1e-8a4d-4f7e-9b1a-2c3d4e5f6a7b.jsonl for the transcript.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Read ~/.claude/projects/-Users-dev-app/3f2b6c1e-8a4d-4f7e-9b1a-2c3d4e5f6a7b.jsonl for the transcript.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "digests",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "sha256: 80efc1803eda7c095a79741d2008c07e2e0a57b01bac8825fbeb448fd097998c\ncommit b855cfee9a1c3d4e5f60718293a4b5c6d7e8f901",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "sha256: 80efc1803eda7c095a79741d2008c07e2e0a57b01bac8825fbeb448fd097998c\ncommit b855cfee9a1c3d4e5f60718293a4b5c6d7e8f901",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "sha256: 80efc1803eda7c095a79741d2008c07e2e0a57b01bac8825fbeb448fd097998c\ncommit b855cfee9a1c3d4e5f60718293a4b5c6d7e8f901",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "tool-ids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XkP9qLm2VbT7wZ4nR8sYc3\",\"content\":\"ok\"} request req_011CUq7vHn3kLp9WmT2xZb4R",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XkP9qLm2VbT7wZ4nR8sYc3\",\"content\":\"ok\"} request req_011CUq7vHn3kLp9WmT2xZb4R",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XkP9qLm2VbT7wZ4nR8sYc3\",\"content\":\"ok\"} request req_011CUq7vHn3kLp9WmT2xZb4R",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "token-count",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "\u003csystem-reminder\u003e\u003ctotal_tokens\u003e14902266 tokens left\u003c/total_tokens\u003e\u003c/system-reminder\u003e",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "\u003csystem-reminder\u003e\u003ctotal_tokens\u003e14902266 tokens left\u003c/total_tokens\u003e\u003c/system-reminder\u003e",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "\u003csystem-reminder\u003e\u003ctotal_tokens\u003e14902266 tokens left\u003c/total_tokens\u003e\u003c/system-reminder\u003e",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "assistant-names",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "You are Claude, powered by Opus 5.5. Codex and Haiku 4.5 may also answer in this session.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "You are Claude, powered by Opus 5.5. Codex and Haiku 4.5 may also answer in this session.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "You are Claude, powered by Opus 5.5. Codex and Haiku 4.5 may also answer in this session.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "home-path",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "cd /Users/jdoe/workspace/projects/magpie \u0026\u0026 go test ./internal/redact",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "cd /Users/jdoe/workspace/projects/magpie \u0026\u0026 go test ./internal/redact",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "cd /Users/jdoe/workspace/projects/magpie \u0026\u0026 go test ./internal/redact",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "grep-pattern",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "rg -n 'password|passwd|secret_key|api_token' --glob '*.go'",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "rg -n 'password|passwd|secret_key|api_token' --glob '*.go'",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "rg -n 'password|passwd|secret_key|api_token' --glob '*.go'",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "sizes-versions",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Screenshot 1624x1487 at 2x; magpie v0.1.1513 built with go1.26.8 on darwin/arm64.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Screenshot 1624x1487 at 2x; magpie v0.1.1513 built with go1.26.8 on darwin/arm64.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Screenshot 1624x1487 at 2x; magpie v0.1.1513 built with go1.26.8 on darwin/arm64.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "noreply",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Author: dependabot[bot] \u003c49699333+dependabot[bot]@users.noreply.github.com\u003e",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Author: dependabot[bot] \u003c49699333+dependabot[bot]@users.noreply.github.com\u003e",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Author: dependabot[bot] \u003c49699333+dependabot[bot]@users.noreply.github.com\u003e",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "example-mail",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "// e.g. send(\"user@example.com\", subject)",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "// e.g. send(\"user@example.com\", subject)",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "// e.g. send(\"user@example.com\", subject)",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "code-locations",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "internal/redact/model.go:212:9: undefined: epochNumber (pid 48213, exit status 2)",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "internal/redact/model.go:212:9: undefined: epochNumber (pid 48213, exit status 2)",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "internal/redact/model.go:212:9: undefined: epochNumber (pid 48213, exit status 2)",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "colors-ports",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": ".btn { color: #1a2b3c; } server listening on 127.0.0.1:3425, retry in 30000ms",
+        "model": "alias"
+      },
+      "masked": {
+        "input": ".btn { color: #1a2b3c; } server listening on 127.0.0.1:3425, retry in 30000ms",
+        "model": "alias"
+      },
+      "restored": {
+        "input": ".btn { color: #1a2b3c; } server listening on 127.0.0.1:3425, retry in 30000ms",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "zh-words",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "请帮我把这个函数改成异步的，并且加上错误处理和单元测试。",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "请帮我把这个函数改成异步的，并且加上错误处理和单元测试。",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "请帮我把这个函数改成异步的，并且加上错误处理和单元测试。",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "ci-table",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "| run | file | result |\n| 6123456789 | ci.yml | success |",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "| run | file | result |\n| 6123456789 | ci.yml | success |",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "| run | file | result |\n| 6123456789 | ci.yml | success |",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "git-log",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "ba319a758 gateway: the lone tool_choice none goes to the Grok plugin only (#3110)\nUpdate to v0.1.1442 now",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "ba319a758 gateway: the lone tool_choice none goes to the Grok plugin only (#3110)\nUpdate to v0.1.1442 now",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "ba319a758 gateway: the lone tool_choice none goes to the Grok plugin only (#3110)\nUpdate to v0.1.1442 now",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "pixels",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Attached a screenshot of 1624x1487 pixels, 2048000 bytes.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Attached a screenshot of 1624x1487 pixels, 2048000 bytes.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Attached a screenshot of 1624x1487 pixels, 2048000 bytes.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "assistant-prose",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Thanks Claude, that fixed it. Also ask Gemini later. — Sam Lee\nHi Codex, please review. Opus said it looks good, Sonnet disagreed.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Thanks Claude, that fixed it. Also ask Gemini later. — Sam Lee\nHi Codex, please review. Opus said it looks good, Sonnet disagreed.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Thanks Claude, that fixed it. Also ask Gemini later. — Sam Lee\nHi Codex, please review. Opus said it looks good, Sonnet disagreed.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "commit-login",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "commit 919585d1700e515ac38da49e31bc60a527fc15c2\nAuthor: yetone \u003cyetone@users.noreply.github.com\u003e",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "commit 919585d1700e515ac38da49e31bc60a527fc15c2\nAuthor: yetone \u003c{{EMAIL_sfvdzpvb}}\u003e",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "commit 919585d1700e515ac38da49e31bc60a527fc15c2\nAuthor: yetone \u003cyetone@users.noreply.github.com\u003e",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "session-tokens",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "session 019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b token 019a2b3c4d5e7f608a9b0c1d2e3f4a5b",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "session 019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b token 019a2b3c4d5e7f608a9b0c1d2e3f4a5b",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "session 019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b token 019a2b3c4d5e7f608a9b0c1d2e3f4a5b",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "user-path",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "read /Users/yetone/workspace/projects/magpie/AGENTS.md and C:\\Users\\vdxz\\notes.txt, then /home/rina/.config/app.toml",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "read /Users/yetone/workspace/projects/magpie/AGENTS.md and C:\\Users\\vdxz\\notes.txt, then /home/rina/.config/app.toml",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "read /Users/yetone/workspace/projects/magpie/AGENTS.md and C:\\Users\\vdxz\\notes.txt, then /home/rina/.config/app.toml",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "skill-list",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "- artifact-design: Design guidance\n- workflow-authoring: Reference for writing scripts\nUser yetone logged in; local LLM ready\nReviewer: Approved",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "- artifact-design: Design guidance\n- workflow-authoring: Reference for writing scripts\nUser yetone logged in; local LLM ready\nReviewer: Approved",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "- artifact-design: Design guidance\n- workflow-authoring: Reference for writing scripts\nUser yetone logged in; local LLM ready\nReviewer: Approved",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "one-letter",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "J said the build is fine; K and Q disagreed.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "J said the build is fine; K and Q disagreed.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "J said the build is fine; K and Q disagreed.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "tool-use-ids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XyZabcDEF123456\",\"id\":\"srvtoolu_01AbCdEfGhIjKlMnOp\",\"call\":\"call_Qm7vT2xLk9RbW4nZ\"}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XyZabcDEF123456\",\"id\":\"srvtoolu_01AbCdEfGhIjKlMnOp\",\"call\":\"call_Qm7vT2xLk9RbW4nZ\"}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01XyZabcDEF123456\",\"id\":\"srvtoolu_01AbCdEfGhIjKlMnOp\",\"call\":\"call_Qm7vT2xLk9RbW4nZ\"}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "task-ids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "\u003ctask-id\u003ea97c9bc67cc1f1e27\u003c/task-id\u003e wrote 31a4f944-e7cf-4f6f-acc7-eef50d9911dd.jsonl",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "\u003ctask-id\u003ea97c9bc67cc1f1e27\u003c/task-id\u003e wrote 31a4f944-e7cf-4f6f-acc7-eef50d9911dd.jsonl",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "\u003ctask-id\u003ea97c9bc67cc1f1e27\u003c/task-id\u003e wrote 31a4f944-e7cf-4f6f-acc7-eef50d9911dd.jsonl",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "hex-lines",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "hex40 ok? 1 2f1d0c9b8a7e6f5d4c3b2a1908f7e6d5c4b3a291\n919585d1700e515ac38da49e31bc60a527fc15c2 ok? 1",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "hex40 ok? 1 2f1d0c9b8a7e6f5d4c3b2a1908f7e6d5c4b3a291\n919585d1700e515ac38da49e31bc60a527fc15c2 ok? 1",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "hex40 ok? 1 2f1d0c9b8a7e6f5d4c3b2a1908f7e6d5c4b3a291\n919585d1700e515ac38da49e31bc60a527fc15c2 ok? 1",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "go-caches",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "open /Users/x/Library/Caches/go-build/63700b7ab65fd1d3@v63: no such file\nP=/Users/yetone/.npm/_npx/1e7f6d9597241db0 d6426ecaaf0a28de@v31",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "open /Users/x/Library/Caches/go-build/63700b7ab65fd1d3@v63: no such file\nP=/Users/yetone/.npm/_npx/1e7f6d9597241db0 d6426ecaaf0a28de@v31",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "open /Users/x/Library/Caches/go-build/63700b7ab65fd1d3@v63: no such file\nP=/Users/yetone/.npm/_npx/1e7f6d9597241db0 d6426ecaaf0a28de@v31",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "base64-image",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA+k5zM7Md7tM9ehxd51xF/isvM9",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA+k5zM7Md7tM9ehxd51xF/isvM9",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA+k5zM7Md7tM9ehxd51xF/isvM9",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "grep-alts",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "rg 'modelTakes|modelFits|personFits' internal; join at discord.gg/Ab3dEf9h today",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "rg 'modelTakes|modelFits|personFits' internal; join at discord.gg/Ab3dEf9h today",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "rg 'modelTakes|modelFits|personFits' internal; join at discord.gg/Ab3dEf9h today",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "json-settings",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "settings: {\"mode\": \"fast\", \"retries\": \"3\", \"theme\": \"dark\"}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "settings: {\"mode\": \"fast\", \"retries\": \"3\", \"theme\": \"dark\"}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "settings: {\"mode\": \"fast\", \"retries\": \"3\", \"theme\": \"dark\"}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "event-times",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"event\": \"tool_call\", \"timestamp\": 1792903687, \"ms\": 1792903687123, \"at\": \"2026-10-25T04:48:03.755Z\", \"desk\": \"+1 415 555 0132\", \"ext\": \"4821\"}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"event\": \"tool_call\", \"timestamp\": 1792903687, \"ms\": 1792903687123, \"at\": \"2026-10-25T04:48:03.755Z\", \"desk\": \"+1 415 555 0132\", \"ext\": \"4821\"}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"event\": \"tool_call\", \"timestamp\": 1792903687, \"ms\": 1792903687123, \"at\": \"2026-10-25T04:48:03.755Z\", \"desk\": \"+1 415 555 0132\", \"ext\": \"4821\"}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "codex-meta",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"stream_options\":{\"reasoning_summary_delivery\":\"sequential_cutoff\"},\"session_id\":\"019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b\",\"text\":\"set sequential_cutoff for Rina Kowalczyk, skill at /Users/vdxz/.codex/skills/wrangler/SKILL.md, my password is Tr0ub4dor\u00263xq\"}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"stream_options\":{\"reasoning_summary_delivery\":\"sequential_cutoff\"},\"session_id\":\"019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b\",\"text\":\"set sequential_cutoff for Rina Kowalczyk, skill at /Users/vdxz/.codex/skills/wrangler/SKILL.md, my password is Tr0ub4dor\u00263xq\"}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"stream_options\":{\"reasoning_summary_delivery\":\"sequential_cutoff\"},\"session_id\":\"019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b\",\"text\":\"set sequential_cutoff for Rina Kowalczyk, skill at /Users/vdxz/.codex/skills/wrangler/SKILL.md, my password is Tr0ub4dor\u00263xq\"}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "short-values",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "office: Unit 5, postcode 94107",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "office: Unit 5, postcode 94107",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "office: Unit 5, postcode 94107",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "url-login",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "git clone https://deploy-bot@git.acme-corp.cn/team/app.git and ssh ops@10.0.0.7",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "git clone https://deploy-bot@git.acme-corp.cn/team/app.git and ssh ops@10.0.0.7",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "git clone https://deploy-bot@git.acme-corp.cn/team/app.git and ssh ops@10.0.0.7",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "zh-names-edge",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "这个问题请找王小明先生处理，抄送给李华老师。",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "这个问题请找王小明先生处理，抄送给李华老师。",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "这个问题请找王小明先生处理，抄送给李华老师。",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "metric-decimals",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "2026-10-21T08:10:00Z 2984.517203648091\n2026-10-21T08:20:00Z 1.0833333333333333\n2026-10-21T08:30:00Z 101.47368421052631",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "2026-10-21T08:10:00Z 2984.517203648091\n2026-10-21T08:20:00Z 1.0833333333333333\n2026-10-21T08:30:00Z 101.47368421052631",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "2026-10-21T08:10:00Z 2984.517203648091\n2026-10-21T08:20:00Z 1.0833333333333333\n2026-10-21T08:30:00Z 101.47368421052631",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "run-ids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Someone ran Deploy by hand ([run 48213097715](https://github.com/acme/web/actions/runs/48213097715)).\n$ env -u GH_TOKEN -u GITHUB_TOKEN gh run view 48213097716 --log | tail\n15:17:29Z fleet run 48213097716",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Someone ran Deploy by hand ([run 48213097715](https://github.com/acme/web/actions/runs/48213097715)).\n$ env -u GH_TOKEN -u GITHUB_TOKEN gh run view 48213097716 --log | tail\n15:17:29Z fleet run 48213097716",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Someone ran Deploy by hand ([run 48213097715](https://github.com/acme/web/actions/runs/48213097715)).\n$ env -u GH_TOKEN -u GITHUB_TOKEN gh run view 48213097716 --log | tail\n15:17:29Z fleet run 48213097716",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "background-tasks",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Command running in background with ID: kq3m8zx2t. Output is being written to: /private/tmp/claude-501/tasks/kq3m8zx2t.output\nThe command ran past its timeout and was moved to the background (ID: bv7n2wq5p).\n\u003ctask-notification\u003e\n\u003ctask-id\u003ekq3m8zx2t\u003c/task-id\u003e",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Command running in background with ID: kq3m8zx2t. Output is being written to: /private/tmp/claude-501/tasks/kq3m8zx2t.output\nThe command ran past its timeout and was moved to the background (ID: bv7n2wq5p).\n\u003ctask-notification\u003e\n\u003ctask-id\u003ekq3m8zx2t\u003c/task-id\u003e",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Command running in background with ID: kq3m8zx2t. Output is being written to: /private/tmp/claude-501/tasks/kq3m8zx2t.output\nThe command ran past its timeout and was moved to the background (ID: bv7n2wq5p).\n\u003ctask-notification\u003e\n\u003ctask-id\u003ekq3m8zx2t\u003c/task-id\u003e",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "model-names",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{'api_provider': 'openai', 'status': '404', 'litellm_model_name': 'qwen/qwen3-30b-a3b-instruct-2507'} 2.1\n{'api_provider': 'None', 'litellm_model_name': 'qwen/qwen3-vl-32b-instruct'} 1.0\n$ grep -n 'qwen3-max\\b\\|qwen/qwen3-14b' usage.log",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{'api_provider': 'openai', 'status': '404', 'litellm_model_name': 'qwen/qwen3-30b-a3b-instruct-2507'} 2.1\n{'api_provider': 'None', 'litellm_model_name': 'qwen/qwen3-vl-32b-instruct'} 1.0\n$ grep -n 'qwen3-max\\b\\|qwen/qwen3-14b' usage.log",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{'api_provider': 'openai', 'status': '404', 'litellm_model_name': 'qwen/qwen3-30b-a3b-instruct-2507'} 2.1\n{'api_provider': 'None', 'litellm_model_name': 'qwen/qwen3-vl-32b-instruct'} 1.0\n$ grep -n 'qwen3-max\\b\\|qwen/qwen3-14b' usage.log",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "ls-files",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "-rwxr-xr-x@  1 sam  staff   690 Aug 20 19:58 make-icons.sh\n-rw-r--r--@  1 sam  staff  1204 Aug 21 09:02 notes-old.md",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "-rwxr-xr-x@  1 sam  staff   690 Aug 20 19:58 make-icons.sh\n-rw-r--r--@  1 sam  staff  1204 Aug 21 09:02 notes-old.md",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "-rwxr-xr-x@  1 sam  staff   690 Aug 20 19:58 make-icons.sh\n-rw-r--r--@  1 sam  staff  1204 Aug 21 09:02 notes-old.md",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "gateway-ids",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"stream\":true,\"gatewayRequestId\":\"req_gateway_7c41e09a5bd2f3687e1a90c4\",\"ledgerId\":\"gl_Wq7rTb2xNe5YpLaZ\"}\n- tb_Ra4Kp9Lm-ZqT2wXy_8Hs, $1.61: release about 17:05Z",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"stream\":true,\"gatewayRequestId\":\"req_gateway_7c41e09a5bd2f3687e1a90c4\",\"ledgerId\":\"gl_Wq7rTb2xNe5YpLaZ\"}\n- tb_Ra4Kp9Lm-ZqT2wXy_8Hs, $1.61: release about 17:05Z",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"stream\":true,\"gatewayRequestId\":\"req_gateway_7c41e09a5bd2f3687e1a90c4\",\"ledgerId\":\"gl_Wq7rTb2xNe5YpLaZ\"}\n- tb_Ra4Kp9Lm-ZqT2wXy_8Hs, $1.61: release about 17:05Z",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "transcript-path",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "read the full transcript at: /Users/sam/.claude/projects/-Users-sam-work-acme-web/5c0d2e1f-7a4b-4c3d-9e8f-0a1b2c3d4e5f.jsonl\nContinue the conversation",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "read the full transcript at: /Users/sam/.claude/projects/-Users-sam-work-acme-web/5c0d2e1f-7a4b-4c3d-9e8f-0a1b2c3d4e5f.jsonl\nContinue the conversation",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "read the full transcript at: /Users/sam/.claude/projects/-Users-sam-work-acme-web/5c0d2e1f-7a4b-4c3d-9e8f-0a1b2c3d4e5f.jsonl\nContinue the conversation",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "pr-checks",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "CodeRabbit\tpending\t0\t\tReview in progress\nGreptile Review\tpending\t0\thttps://app.greptile.com/review/3860\nCI\tpass\t4m12s\n{\"region\":\"us-east-1\",\"edge\":\"eu.stg.acme.io\",\"monitored\":false}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "CodeRabbit\tpending\t0\t\tReview in progress\nGreptile Review\tpending\t0\thttps://app.greptile.com/review/3860\nCI\tpass\t4m12s\n{\"region\":\"us-east-1\",\"edge\":\"eu.stg.acme.io\",\"monitored\":false}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "CodeRabbit\tpending\t0\t\tReview in progress\nGreptile Review\tpending\t0\thttps://app.greptile.com/review/3860\nCI\tpass\t4m12s\n{\"region\":\"us-east-1\",\"edge\":\"eu.stg.acme.io\",\"monitored\":false}",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "team-notes",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "The 14:55Z errors came from our own org; Dana Whitfield is the lead if this turns out to be a settlement failure, and Priya wants it fixed first.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "The 14:55Z errors came from our own org; Dana Whitfield is the lead if this turns out to be a settlement failure, and Priya wants it fixed first.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "The 14:55Z errors came from our own org; Dana Whitfield is the lead if this turns out to be a settlement failure, and Priya wants it fixed first.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "settings-model",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "[providers]\ngroqAPIKey = \"gsk_x…\"\ngroqAPIModel = \"llama3-70b-8192\"\nclaudeAPIURL = \"https://api.anthropic.com\"\nclaudeAPIModel = \"claude-3-5-sonnet-20241022\"",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "[providers]\ngroqAPIKey = \"gsk_x…\"\ngroqAPIModel = \"llama3-70b-8192\"\nclaudeAPIURL = \"https://api.anthropic.com\"\nclaudeAPIModel = \"claude-3-5-sonnet-20241022\"",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "[providers]\ngroqAPIKey = \"gsk_x…\"\ngroqAPIModel = \"llama3-70b-8192\"\nclaudeAPIURL = \"https://api.anthropic.com\"\nclaudeAPIModel = \"claude-3-5-sonnet-20241022\"",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "rust-toolchain",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "- MSRV check. The repo's minimum rust-version is 1.78. Pinning to `nightly-2026-09-01` (about 7 weeks old) is plausible.\n- Risk: the pinned toolchain lacks fixes.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "- MSRV check. The repo's minimum rust-version is 1.78. Pinning to `nightly-2026-09-01` (about 7 weeks old) is plausible.\n- Risk: the pinned toolchain lacks fixes.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "- MSRV check. The repo's minimum rust-version is 1.78. Pinning to `nightly-2026-09-01` (about 7 weeks old) is plausible.\n- Risk: the pinned toolchain lacks fixes.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-names",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Cicada, Mimi, Phosphor, Parakeet, Muesli",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Cicada, Mimi, Phosphor, Parakeet, Muesli",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Cicada, Mimi, Phosphor, Parakeet, Muesli",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-alone",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Muesli",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Muesli",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Muesli",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-markdown",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "1. **Cicada** – a minimal note-taking app with Markdown.\n2. **Mimi** – a voice memo app with AI summaries.\n3. **Phosphor** – an RSS reader.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "1. **Cicada** – a minimal note-taking app with Markdown.\n2. **Mimi** – a voice memo app with AI summaries.\n3. **Phosphor** – an RSS reader.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "1. **Cicada** – a minimal note-taking app with Markdown.\n2. **Mimi** – a voice memo app with AI summaries.\n3. **Phosphor** – an RSS reader.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-compare",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Compare Cicada and Mimi for note-taking on macOS. Which one syncs better with iCloud?",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Compare Cicada and Mimi for note-taking on macOS. Which one syncs better with iCloud?",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Compare Cicada and Mimi for note-taking on macOS. Which one syncs better with iCloud?",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-vs",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Phosphor vs Parakeet: which is the better dictation app?",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Phosphor vs Parakeet: which is the better dictation app?",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Phosphor vs Parakeet: which is the better dictation app?",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-list",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "I'm choosing a transcription app. So far: Muesli, Parakeet and Mimi. Muesli is free, Parakeet has a one-time price, Mimi is a subscription.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "I'm choosing a transcription app. So far: Muesli, Parakeet and Mimi. Muesli is free, Parakeet has a one-time price, Mimi is a subscription.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "I'm choosing a transcription app. So far: Muesli, Parakeet and Mimi. Muesli is free, Parakeet has a one-time price, Mimi is a subscription.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-using",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "I've been using Phosphor for a week, and yesterday I switched to Muesli. Is Cicada worth trying too?",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "I've been using Phosphor for a week, and yesterday I switched to Muesli. Is Cicada worth trying too?",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "I've been using Phosphor for a week, and yesterday I switched to Muesli. Is Cicada worth trying too?",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-zh",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "帮我对比一下 Cicada 和 Mimi 这两个 app，哪个更适合记笔记？Phosphor 和 Parakeet 呢？",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "帮我对比一下 Cicada 和 Mimi 这两个 app，哪个更适合记笔记？Phosphor 和 Parakeet 呢？",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "帮我对比一下 Cicada 和 Mimi 这两个 app，哪个更适合记笔记？Phosphor 和 Parakeet 呢？",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-and-person",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "My colleague Mimi said the Phosphor app is great; she uses it every day.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "My colleague Mimi said the Phosphor app is great; she uses it every day.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "My colleague Mimi said the Phosphor app is great; she uses it every day.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-and-full-name",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "John Smith asked me to install Cicada on his Mac.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "John Smith asked me to install Cicada on his Mac.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "John Smith asked me to install Cicada on his Mac.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "app-and-zh-name",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "张伟说 Parakeet 这个软件很好用，让我也装一个。",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "张伟说 Parakeet 这个软件很好用，让我也装一个。",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "张伟说 Parakeet 这个软件很好用，让我也装一个。",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "prose-person",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Please email Maria Gonzalez about the overdue invoice before Friday.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Please email Maria Gonzalez about the overdue invoice before Friday.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Please email Maria Gonzalez about the overdue invoice before Friday.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "git-author",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "commit 4f1c2d9\nAuthor: Jane Smith \u003cjane.smith@gmail.com\u003e\nDate:   Tue Oct 21 09:14:03 2026 +0800",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "commit 4f1c2d9\nAuthor: Jane Smith \u003c{{EMAIL_7owekvyz}}\u003e\nDate:   Tue Oct 21 09:14:03 2026 +0800",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "commit 4f1c2d9\nAuthor: Jane Smith \u003cjane.smith@gmail.com\u003e\nDate:   Tue Oct 21 09:14:03 2026 +0800",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "json-contact",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "{\"customer\":{\"name\":\"Wei Zhang\",\"email\":\"wei.zhang@outlook.com\",\"phone\":\"+86 139 1234 5678\"}}",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{\"customer\":{\"name\":\"Wei Zhang\",\"email\":\"{{EMAIL_pv3ui7tp}}\",\"phone\":\"+86 139 1234 5678\"}}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "{\"customer\":{\"name\":\"Wei Zhang\",\"email\":\"wei.zhang@outlook.com\",\"phone\":\"+86 139 1234 5678\"}}",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "us-address",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Ship the replacement to 742 Evergreen Terrace, Springfield, OR 97477 and call (212) 555-0199 on arrival.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Ship the replacement to 742 Evergreen Terrace, Springfield, OR 97477 and call (212) 555-0199 on arrival.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Ship the replacement to 742 Evergreen Terrace, Springfield, OR 97477 and call (212) 555-0199 on arrival.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "zh-contact",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "联系人：张伟，电话 13800138000，地址：北京市朝阳区建国路88号院3号楼",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "联系人：张伟，电话 {{PHONE_rpg3r7os}}，地址：北京市朝阳区建国路88号院3号楼",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "联系人：张伟，电话 13800138000，地址：北京市朝阳区建国路88号院3号楼",
+        "model": "alias"
+      },
+      "kinds": {
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "zh-prose",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "王芳下周一去上海出差，酒店那边请联系她的助理刘洋。",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "王芳下周一去上海出差，酒店那边请联系她的助理刘洋。",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "王芳下周一去上海出差，酒店那边请联系她的助理刘洋。",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "log-user",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "2026-10-21T09:14:03Z INFO login ok user=li.na@qq.com tenant=acme ip=10.2.3.4",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "2026-10-21T09:14:03Z INFO login ok user={{EMAIL_m4o5xkiy}} tenant=acme ip=10.2.3.4",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "2026-10-21T09:14:03Z INFO login ok user=li.na@qq.com tenant=acme ip=10.2.3.4",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "phone-intl",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "If the build breaks overnight, page Tom on +1 415-555-0132.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "If the build breaks overnight, page Tom on +1 415-555-0132.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "If the build breaks overnight, page Tom on +1 415-555-0132.",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "greeting",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Hi Mimi, thanks for the notes from Tuesday's call. Can you send them to Laura as well?",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Hi Mimi, thanks for the notes from Tuesday's call. Can you send them to Laura as well?",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Hi Mimi, thanks for the notes from Tuesday's call. Can you send them to Laura as well?",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "card",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "The customer's card number is 4111 1111 1111 1111, expiry 12/29.",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "The customer's card number is {{BANK_CARD_mdf4s2ht}}, expiry 12/29.",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "The customer's card number is 4111 1111 1111 1111, expiry 12/29.",
+        "model": "alias"
+      },
+      "kinds": {
+        "BANK_CARD": 1
+      }
+    },
+    {
+      "id": "iban",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "Wire the refund to IBAN DE89 3704 0044 0532 0130 00 (Commerzbank).",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "Wire the refund to IBAN {{IBAN_xyls2ifg}} (Commerzbank).",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "Wire the refund to IBAN DE89 3704 0044 0532 0130 00 (Commerzbank).",
+        "model": "alias"
+      },
+      "kinds": {
+        "IBAN": 1
+      }
+    },
+    {
+      "id": "zh-id",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "身份证号 11010519491231002X，开户行 招商银行",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "身份证号 {{ID_CARD_2vfig6n5}}，开户行 招商银行",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "身份证号 11010519491231002X，开户行 招商银行",
+        "model": "alias"
+      },
+      "kinds": {
+        "ID_CARD": 1
+      }
+    },
+    {
+      "id": "env-file",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "OPENAI_API_KEY=sk-proj-Qm7vT2xLk9RbW4nZpE6sJc8YhD3fGa5uKiN1oVr0\nDB_PASSWORD=Tr0ub4dor\u00263xyz\nDEBUG=true",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "OPENAI_API_KEY={{API_KEY_ooo7kc2x}}\nDB_PASSWORD={{SECRET_wnijpeu5}}\nDEBUG=true",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "OPENAI_API_KEY=sk-proj-Qm7vT2xLk9RbW4nZpE6sJc8YhD3fGa5uKiN1oVr0\nDB_PASSWORD=Tr0ub4dor\u00263xyz\nDEBUG=true",
+        "model": "alias"
+      },
+      "kinds": {
+        "API_KEY": 1,
+        "SECRET": 1
+      }
+    },
+    {
+      "id": "prose-password",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "the staging db password is hunter2Xq9z, don't commit it",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "the staging db password is hunter2Xq9z, don't commit it",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "the staging db password is hunter2Xq9z, don't commit it",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "zh-password",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "服务器密码是 Qw8!zLp3mN，用完记得改掉",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "服务器密码是 {{PASSWORD_ykk3vbs4}}，用完记得改掉",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "服务器密码是 Qw8!zLp3mN，用完记得改掉",
+        "model": "alias"
+      },
+      "kinds": {
+        "PASSWORD": 1
+      }
+    },
+    {
+      "id": "bearer",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MjEiLCJuYW1lIjoiTWFyaWEifQ.x7Hq2LmZ9pVb4WnT8sRc1YeKd6gJ3uFa0oNi5vQwE' https://api.acme-corp.cn/v1/me",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "curl -H 'Authorization: Bearer {{TOKEN_74j4fif4}}' https://api.acme-corp.cn/v1/me",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MjEiLCJuYW1lIjoiTWFyaWEifQ.x7Hq2LmZ9pVb4WnT8sRc1YeKd6gJ3uFa0oNi5vQwE' https://api.acme-corp.cn/v1/me",
+        "model": "alias"
+      },
+      "kinds": {
+        "TOKEN": 1
+      }
+    },
+    {
+      "id": "code-keys",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "const gh = \"ghp_0123456789abcdefghijABCDEFGHIJ0123\";\nconst maps = 'AIzaSyB3xQ9mLk2Vr7TpW4nZs8YhC1dFgJ6uKe0oA';\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "const gh = \"{{API_KEY_sflrsbf2}}\";\nconst maps = 'AIzaSyB3xQ9mLk2Vr7TpW4nZs8YhC1dFgJ6uKe0oA';\naws_secret_access_key = {{SECRET_r25jj52g}}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "const gh = \"ghp_0123456789abcdefghijABCDEFGHIJ0123\";\nconst maps = 'AIzaSyB3xQ9mLk2Vr7TpW4nZs8YhC1dFgJ6uKe0oA';\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "model": "alias"
+      },
+      "kinds": {
+        "API_KEY": 1,
+        "SECRET": 1
+      }
+    },
+    {
+      "id": "tool-result-mixed",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "$ cat contacts.csv\nname,email,phone\nRina Kobayashi,rina.k@fastmail.com,+81 90-1234-5678\nOmar Haddad,omar.haddad@proton.me,+44 7700 900123",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "$ cat contacts.csv\nname,email,phone\nRina Kobayashi,{{EMAIL_4647pvbu}},+81 90-1234-5678\nOmar Haddad,{{EMAIL_vxp6igaq}},+44 7700 900123",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "$ cat contacts.csv\nname,email,phone\nRina Kobayashi,rina.k@fastmail.com,+81 90-1234-5678\nOmar Haddad,omar.haddad@proton.me,+44 7700 900123",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 2
+      }
+    },
+    {
+      "id": "protocol--v1-chat-completions",
+      "path": "/v1/chat/completions",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "messages": [
+          {
+            "content": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": "联系 {{EMAIL_kc63kvxo}}，DB_PASSWORD=secret-parity-value，手机号 {{PHONE_rpg3r7os}}",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1,
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "protocol--v1-messages",
+      "path": "/v1/messages",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "messages": [
+          {
+            "content": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": "联系 {{EMAIL_kc63kvxo}}，DB_PASSWORD=secret-parity-value，手机号 {{PHONE_rpg3r7os}}",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+            "role": "user"
+          }
+        ],
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1,
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "protocol--v1-responses",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "联系 {{EMAIL_kc63kvxo}}，DB_PASSWORD=secret-parity-value，手机号 {{PHONE_rpg3r7os}}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000",
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1,
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "protocol--v1beta-models-alias:generateContent",
+      "path": "/v1beta/models/alias:generateContent",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000"
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "联系 {{EMAIL_kc63kvxo}}，DB_PASSWORD=secret-parity-value，手机号 {{PHONE_rpg3r7os}}"
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "联系 alice@quietfield.dev，DB_PASSWORD=secret-parity-value，手机号 13800138000"
+              }
+            ]
+          }
+        ]
+      },
+      "kinds": {
+        "EMAIL": 1,
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "nested-tool-arguments",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": [
+          {
+            "arguments": "{\"password\":\"s3cret\\\"slash\\\\value\",\"name\":\"alice@quietfield.dev\"}",
+            "call_id": "call_1234567890123456",
+            "name": "execute",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "masked": {
+        "input": [
+          {
+            "arguments": "{\"password\":\"s3cret\\\"slash\\\\value\",\"name\":\"{{EMAIL_kc63kvxo}}\"}",
+            "call_id": "call_1234567890123456",
+            "name": "execute",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "restored": {
+        "input": [
+          {
+            "arguments": "{\"password\":\"s3cret\\\"slash\\\\value\",\"name\":\"alice@quietfield.dev\"}",
+            "call_id": "call_1234567890123456",
+            "name": "execute",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "tool-definitions",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "hello",
+        "model": "alias",
+        "tools": [
+          {
+            "description": "mail alice@quietfield.dev",
+            "name": "save_email",
+            "parameters": {
+              "properties": {
+                "email": {
+                  "default": "alice@quietfield.dev",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "masked": {
+        "input": "hello",
+        "model": "alias",
+        "tools": [
+          {
+            "description": "mail {{EMAIL_kc63kvxo}}",
+            "name": "save_email",
+            "parameters": {
+              "properties": {
+                "email": {
+                  "default": "alice@quietfield.dev",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "restored": {
+        "input": "hello",
+        "model": "alias",
+        "tools": [
+          {
+            "description": "mail alice@quietfield.dev",
+            "name": "save_email",
+            "parameters": {
+              "properties": {
+                "email": {
+                  "default": "alice@quietfield.dev",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "signed-thinking",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "signed-opaque",
+                "thinking": "new secret alice@quietfield.dev",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ],
+        "model": "alias"
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "signed-opaque",
+                "thinking": "new secret alice@quietfield.dev",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ],
+        "model": "alias"
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "signed-opaque",
+                "thinking": "new secret alice@quietfield.dev",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ],
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "gemini-signature",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "new secret alice@quietfield.dev",
+                "thought": true,
+                "thoughtSignature": "opaque"
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "new secret alice@quietfield.dev",
+                "thought": true,
+                "thoughtSignature": "opaque"
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "new secret alice@quietfield.dev",
+                "thought": true,
+                "thoughtSignature": "opaque"
+              }
+            ]
+          }
+        ]
+      },
+      "kinds": {}
+    },
+    {
+      "id": "metadata-and-numbers",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "hello",
+        "metadata": {
+          "email": "alice@quietfield.dev",
+          "order_id": 13800138000
+        },
+        "model": "alias"
+      },
+      "masked": {
+        "input": "hello",
+        "metadata": {
+          "email": "{{EMAIL_kc63kvxo}}",
+          "order_id": 13800138000
+        },
+        "model": "alias"
+      },
+      "restored": {
+        "input": "hello",
+        "metadata": {
+          "email": "alice@quietfield.dev",
+          "order_id": 13800138000
+        },
+        "model": "alias"
+      },
+      "kinds": {
+        "EMAIL": 1
+      }
+    },
+    {
+      "id": "custom-words",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [],
+        "whole_words": false,
+        "words": [
+          "夜莺计划",
+          "Nightjar"
+        ]
+      },
+      "input": {
+        "input": "给夜莺计划和NIGHTJAR写摘要",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "给{{TERM_3oydaubi}}和{{TERM_5nz6cr23}}写摘要",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "给夜莺计划和NIGHTJAR写摘要",
+        "model": "alias"
+      },
+      "kinds": {
+        "TERM": 2
+      }
+    },
+    {
+      "id": "explicit-word-wins-allow",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [
+          "Nightjar"
+        ],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [],
+        "whole_words": false,
+        "words": [
+          "夜莺计划",
+          "Nightjar"
+        ]
+      },
+      "input": {
+        "input": "NIGHTJAR",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{{TERM_5nz6cr23}}",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "NIGHTJAR",
+        "model": "alias"
+      },
+      "kinds": {
+        "TERM": 1
+      }
+    },
+    {
+      "id": "allow-exact-value",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [
+          "alice@quietfield.dev"
+        ],
+        "allow_attachments": true,
+        "rules": [],
+        "words": []
+      },
+      "input": {
+        "input": "mail alice@quietfield.dev",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "mail alice@quietfield.dev",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "mail alice@quietfield.dev",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-tool-arguments",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"name\":\"quill\\\"desk\"}",
+                  "name": "Blue Olives"
+                },
+                "id": "call_1",
+                "type": "function"
+              }
+            ]
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "function": {
+              "description": "夜莺计划",
+              "name": "Blue Olives",
+              "parameters": {
+                "properties": {
+                  "Blue Olives": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "masked": {
+        "messages": [
+          {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"name\":\"quill\\\"desk\"}",
+                  "name": "Blue Olives"
+                },
+                "id": "call_1",
+                "type": "function"
+              }
+            ]
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "function": {
+              "description": "{{TERM_3oydaubi}}",
+              "name": "Blue Olives",
+              "parameters": {
+                "properties": {
+                  "Blue Olives": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "restored": {
+        "messages": [
+          {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"name\":\"quill\\\"desk\"}",
+                  "name": "Blue Olives"
+                },
+                "id": "call_1",
+                "type": "function"
+              }
+            ]
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "function": {
+              "description": "夜莺计划",
+              "name": "Blue Olives",
+              "parameters": {
+                "properties": {
+                  "Blue Olives": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "kinds": {
+        "TERM": 1
+      }
+    },
+    {
+      "id": "legacy-metadata-user-id",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "content": "hello",
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "alice@quietfield.dev"
+        },
+        "model": "alias"
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": "hello",
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "alice@quietfield.dev"
+        },
+        "model": "alias"
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": "hello",
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "alice@quietfield.dev"
+        },
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-signed-thinking",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "sig",
+                "thinking": "夜莺计划",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "sig",
+                "thinking": "夜莺计划",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": [
+              {
+                "signature": "sig",
+                "thinking": "夜莺计划",
+                "type": "thinking"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-tool-numeric",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "phone": 13800138000
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "phone": 13800138000
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "phone": 13800138000
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-tool-object-key",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "alice@quietfield.dev": "team"
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "alice@quietfield.dev": "team"
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": [
+              {
+                "input": {
+                  "alice@quietfield.dev": "team"
+                },
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          }
+        ]
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-anthropic-input-examples",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "messages": [
+          {
+            "content": "use the example",
+            "role": "user"
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "input_examples": [
+              {
+                "name": "夜莺计划"
+              }
+            ],
+            "input_schema": {
+              "type": "object"
+            },
+            "name": "save"
+          }
+        ]
+      },
+      "masked": {
+        "messages": [
+          {
+            "content": "use the example",
+            "role": "user"
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "input_examples": [
+              {
+                "name": "夜莺计划"
+              }
+            ],
+            "input_schema": {
+              "type": "object"
+            },
+            "name": "save"
+          }
+        ]
+      },
+      "restored": {
+        "messages": [
+          {
+            "content": "use the example",
+            "role": "user"
+          }
+        ],
+        "model": "alias",
+        "tools": [
+          {
+            "input_examples": [
+              {
+                "name": "夜莺计划"
+              }
+            ],
+            "input_schema": {
+              "type": "object"
+            },
+            "name": "save"
+          }
+        ]
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-responses-prompt-variables",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "model": "alias",
+        "prompt": {
+          "id": "pmpt_demo",
+          "variables": {
+            "name": "夜莺计划"
+          }
+        }
+      },
+      "masked": {
+        "model": "alias",
+        "prompt": {
+          "id": "pmpt_demo",
+          "variables": {
+            "name": "夜莺计划"
+          }
+        }
+      },
+      "restored": {
+        "model": "alias",
+        "prompt": {
+          "id": "pmpt_demo",
+          "variables": {
+            "name": "夜莺计划"
+          }
+        }
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-quoted-credential",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "input": "password=\"demo secret, with spaces\"",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "password=\"demo secret, with spaces\"",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "password=\"demo secret, with spaces\"",
+        "model": "alias"
+      },
+      "kinds": {}
+    },
+    {
+      "id": "legacy-builtin-mixed",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [
+          {
+            "action": "block",
+            "kind": "DENIED",
+            "pattern": "HOLD-[0-9]+"
+          },
+          {
+            "kind": "PROJECT",
+            "pattern": "Internal#[0-9]+"
+          }
+        ],
+        "words": [
+          "夜莺计划",
+          "quill\"desk",
+          "Blue Olives"
+        ]
+      },
+      "input": {
+        "input": "sk-proj-DemoTest12345678901234567890, 13800138000, 11010519491231002X, 4111 1111 1111 1111 DB_PASSWORD=testSecret1234 mongodb://u:tokDemoPass123@db.local",
+        "model": "alias"
+      },
+      "masked": {
+        "input": "{{API_KEY_o64n2fck}}, {{PHONE_rpg3r7os}}, {{ID_CARD_2vfig6n5}}, {{BANK_CARD_mdf4s2ht}} DB_PASSWORD=testSecret1234 mongodb://u:{{PASSWORD_4p4p73kf}}@db.local",
+        "model": "alias"
+      },
+      "restored": {
+        "input": "sk-proj-DemoTest12345678901234567890, 13800138000, 11010519491231002X, 4111 1111 1111 1111 DB_PASSWORD=testSecret1234 mongodb://u:tokDemoPass123@db.local",
+        "model": "alias"
+      },
+      "kinds": {
+        "API_KEY": 1,
+        "BANK_CARD": 1,
+        "ID_CARD": 1,
+        "PASSWORD": 1,
+        "PHONE": 1
+      }
+    },
+    {
+      "id": "legacy-overlapping-model-word",
+      "path": "/v1/responses",
+      "policy": {
+        "allow": [],
+        "allow_attachments": true,
+        "ignore_case": true,
+        "rules": [],
+        "words": [
+          "联系人：张"
+        ]
+      },
+      "input": {
+        "input": [
+          {
+            "arguments": "{\"message\":\"联系人：张三，电话 13800138000，邮箱 zhangsan@example.com。\"}",
+            "call_id": "call_1",
+            "name": "save",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "masked": {
+        "input": [
+          {
+            "arguments": "{\"message\":\"{{TERM_zhbewjag}}三，电话 {{PHONE_rpg3r7os}}，邮箱 zhangsan@example.com。\"}",
+            "call_id": "call_1",
+            "name": "save",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "restored": {
+        "input": [
+          {
+            "arguments": "{\"message\":\"联系人：张三，电话 13800138000，邮箱 zhangsan@example.com。\"}",
+            "call_id": "call_1",
+            "name": "save",
+            "type": "function_call"
+          }
+        ],
+        "model": "alias"
+      },
+      "kinds": {
+        "PHONE": 1,
+        "TERM": 1
+      }
+    }
+  ],
+  "commit": "609e483ffcad985a6da6674ba3574c87e0ca1489",
+  "source": "github.com/yetone/magpie"
+}

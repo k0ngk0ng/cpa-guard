@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/k0ngk0ng/cpa-guard/internal/mask"
@@ -17,12 +18,22 @@ import (
 const defaultMaskConfigFile = "mask.json"
 
 func loadMaskConfig() (*mask.Service, error) {
+	raw := strings.TrimSpace(os.Getenv("MASK_ENABLED"))
+	if raw == "" {
+		return nil, nil
+	}
+	enabled, err := strconv.ParseBool(raw)
+	if err != nil {
+		return nil, fmt.Errorf("MASK_ENABLED must be true or false")
+	}
+	if !enabled {
+		return nil, nil
+	}
+
 	path := strings.TrimSpace(os.Getenv("MASK_CONFIG_FILE"))
 	if path == "" {
 		path = defaultMaskConfigFile
-		if _, err := os.Lstat(path); os.IsNotExist(err) {
-			return nil, nil
-		} else if err != nil {
+		if _, err := os.Lstat(path); err != nil {
 			return nil, fmt.Errorf("unable to inspect default mask.json")
 		}
 	}
@@ -31,6 +42,24 @@ func loadMaskConfig() (*mask.Service, error) {
 		return nil, fmt.Errorf("invalid MASK_CONFIG_FILE: %w", err)
 	}
 	return service, nil
+}
+
+func spoolMaskBody(r *http.Request, cfg Config) (*spooledBody, error) {
+	if r.Body == nil || r.ContentLength == 0 {
+		return nil, nil
+	}
+	limit := min(cfg.MaxBodyBytes, int64(mask.MaxBodyBytes))
+	if r.ContentLength > limit {
+		return nil, &httpError{Status: http.StatusRequestEntityTooLarge, Message: "masking request body exceeds configured limit"}
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read masking request body: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, &httpError{Status: http.StatusRequestEntityTooLarge, Message: "masking request body exceeds configured limit"}
+	}
+	return &spooledBody{data: data, size: int64(len(data))}, nil
 }
 
 func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spooledBody) (*spooledBody, *mask.Exchange, int) {

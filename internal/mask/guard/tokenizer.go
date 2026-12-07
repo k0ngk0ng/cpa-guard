@@ -6,22 +6,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
 const vocabSize = 40003
 
 type tokenizer struct {
-	pieces    map[string]int
-	scores    []float64
-	maxLen    int
-	unk       int
-	unkCost   float64
-	special   []special
-	trie      []uint32
-	norm      []byte
+	pieces  map[string]int
+	scores  []float64
+	maxLen  int
+	unk     int
+	unkCost float64
+	special []special
+	trie    []uint32
+	norm    []byte
+
 	dropSpace bool
 }
 
@@ -36,7 +40,11 @@ type token struct {
 	start, end int
 }
 
-func loadTokenizer(b []byte, size int) (*tokenizer, error) {
+func loadTokenizer(path string, size int) (*tokenizer, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 	var f struct {
 		AddedTokens []struct {
 			ID      int    `json:"id"`
@@ -165,6 +173,7 @@ func (t *tokenizer) encodePlain(out []token, text string, base int) []token {
 	}
 	norm := t.normalize(text, base)
 	for _, piece := range pretokenize(norm, t.dropSpace) {
+
 		for i := range piece {
 			if piece[i].r == ' ' {
 				piece[i].r = '▁'
@@ -220,6 +229,7 @@ func pretokenize(cs []nchar, drop bool) [][]nchar {
 func (t *tokenizer) normalize(text string, base int) []nchar {
 	out := make([]nchar, 0, len(text))
 	add := func(part string, at int, to string) {
+
 		var orig [][2]int
 		for i := 0; i < len(part); {
 			_, size := utf8.DecodeRuneInString(part[i:])
@@ -233,19 +243,9 @@ func (t *tokenizer) normalize(text string, base int) []nchar {
 			k++
 		}
 	}
-	for next := 0; next < len(text); {
-		at := next
-		r, width := utf8.DecodeRuneInString(text[next:])
-		next += width
-		for next < len(text) {
-			mark, n := utf8.DecodeRuneInString(text[next:])
-			if !unicode.Is(unicode.M, mark) && !(r == '\r' && mark == '\n') {
-				break
-			}
-			next += n
-			r = mark
-		}
-		gr := text[at:next]
+	g := graphemes.FromString(text)
+	for g.Next() {
+		gr, at := g.Value(), g.Start()
 		if len(gr) < 6 {
 			if to, ok := t.transform(gr); ok {
 				add(gr, at, to)

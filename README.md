@@ -6,7 +6,7 @@
 Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 ```
 
-Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Starting with v0.2.2, the guard automatically reads `mask.json` from the working directory; use `MASK_CONFIG_FILE` only to override its path. No server-side CPA key or client allow list is needed. The standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
+Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Starting with v0.2.3, masking requires `MASK_ENABLED=true` and reads `mask.json` from the working directory; use `MASK_CONFIG_FILE` only to override its path. Existing v0.2.2 masking users must add this switch when upgrading. The rules, model inference, cache/scheduler and restoration code reuse pinned Magpie sources, verified against independent reference outputs. No server-side CPA key or client allow list is needed. The standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
 
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
@@ -22,7 +22,8 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | --- | ---: | --- |
 | `APP_PORT` | `8217` | Listening port when `LISTEN_ADDR` is unset |
 | `UPSTREAM_URL` | `http://127.0.0.1:8317` | Existing CPA endpoint |
-| `MASK_CONFIG_FILE` | `mask.json` | Mask configuration in the working directory; an absent default disables masking, and an explicit path must exist |
+| `MASK_ENABLED` | `false` | Enable masking explicitly; when false or unset, mask files and seeds are ignored |
+| `MASK_CONFIG_FILE` | `mask.json` | Configuration in the working directory; required when masking is enabled |
 | `PAGOR_MASK_SEED` | unset | Stable seed of at least 32 bytes, required only when masking is enabled |
 | `MODEL_ACL_FILE` | `model-acl.toml` | ACL file in the working directory; optional path override (legacy JSON also supported) |
 | `MAX_ATTEMPTS` | `100` | Total attempts, capped at 500 |
@@ -154,6 +155,8 @@ configured, is checked first and can reject a request before any attempt.
 ```bash
 make lint
 make test
+make model
+make test-model-race
 make build
 ```
 
@@ -166,7 +169,9 @@ cpa-guard_<version>_linux_aarch64.tar.gz
 
 Each archive contains the `cpa-guard` binary with built-in masking, `.env.example`, `mask.example.json`, the installer script, masking documentation, and third-party notices and licenses.
 
-The included GitHub Actions run formatting/vet/race tests on pull requests and
+Building requires Go 1.26.8 or later. Model tests compare real inference and JSON/SSE restoration against Magpie commit `609e483ffcad985a6da6674ba3574c87e0ca1489`; their reproducible outputs are stored under `artifacts/`.
+
+The included GitHub Actions run formatting/vet/race and pinned-model parity tests on pull requests and
 publish both Linux archives when a `v*` tag is pushed. The release assets are
 compatible with the installer URL layout used by the release workflow.
 

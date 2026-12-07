@@ -1,7 +1,6 @@
 package guard
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -51,8 +50,8 @@ type net struct {
 	labels         int
 }
 
-func loadNet(graph, weights []byte) (*net, error) {
-	ts, err := readONNX(graph, weights)
+func loadNet(path string) (*net, error) {
+	ts, err := readONNX(path)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +95,7 @@ func loadNet(graph, weights []byte) (*net, error) {
 		for c := range zp {
 			zp[c] = int32(z.raw[c])
 		}
+
 		return slices.Clone(q.raw), s.floats(), zp
 	}
 	emb := func(name string, rows int64) []float32 {
@@ -268,6 +268,10 @@ func layerNorm(x []float32, rows int, w, b []float32) {
 	}
 }
 
+func (nt *net) logits(ids []int, procs int) []float32 {
+	return nt.encode(nt.embed(ids, 0), len(ids), procs)
+}
+
 func (nt *net) embed(ids []int, rows int) []float32 {
 	n := len(ids)
 	x := make([]float32, max(n, rows)*hidden)
@@ -283,12 +287,8 @@ func (nt *net) embed(ids []int, rows int) []float32 {
 	return x
 }
 
-func (nt *net) logits(ctx context.Context, ids []int, procs int) ([]float32, error) {
-	n := len(ids)
-	x, err := nt.hidden(ctx, nt.embed(ids, 0), n, procs)
-	if err != nil {
-		return nil, err
-	}
+func (nt *net) encode(x []float32, n, procs int) []float32 {
+	x = nt.hidden(x, n, procs)
 	out := nt.cls.matmul(x, n, procs)
 	for t := 0; t < n; t++ {
 		row := out[t*nt.labels : t*nt.labels+nt.labels]
@@ -296,14 +296,11 @@ func (nt *net) logits(ctx context.Context, ids []int, procs int) ([]float32, err
 			row[i] = nt.clsBias[i] + row[i]
 		}
 	}
-	return out, nil
+	return out
 }
 
-func (nt *net) hidden(stop context.Context, x []float32, n, procs int) ([]float32, error) {
+func (nt *net) hidden(x []float32, n, procs int) []float32 {
 	for i := range nt.layers {
-		if err := stop.Err(); err != nil {
-			return nil, err
-		}
 		l := &nt.layers[i]
 		qkv := l.qkv.matmul(x, n, procs)
 		for t := 0; t < n; t++ {
@@ -325,7 +322,7 @@ func (nt *net) hidden(stop context.Context, x []float32, n, procs int) ([]float3
 		skipNorm(o, x, n, l.downBias, l.ln2w, l.ln2b)
 		x = o
 	}
-	return x, nil
+	return x
 }
 
 func skipNorm(out, skip []float32, rows int, bias, w, b []float32) {
@@ -343,6 +340,7 @@ func attention(qkv []float32, n, procs int) []float32 {
 	const d = hidden / heads
 	scale := float32(1 / math.Sqrt(d))
 	ctx := make([]float32, n*hidden)
+
 	np := (n + 15) &^ 15
 	q := make([]float32, heads*n*d)
 	kt := make([]float32, heads*d*np)

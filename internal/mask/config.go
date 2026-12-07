@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 type Config struct {
@@ -74,10 +75,28 @@ func buildConfig(raw []byte, dir string, previous *processor) (*processor, error
 		if p.threshold < 0.5 || p.threshold > 1 {
 			return nil, errors.New("local_model.min_score must be between 0.5 and 1")
 		}
-		if previous != nil && previous.policy.model != nil && previous.policy.model.dir == mc.Directory {
+		p.mode = mc.Mode
+		if p.mode == "" {
+			p.mode = "strict"
+		}
+		if p.mode != "strict" && p.mode != "auto" {
+			return nil, errors.New("local_model.mode must be auto or strict")
+		}
+		p.wait = 15 * time.Second
+		if p.mode == "auto" {
+			p.wait = 2 * time.Second
+		}
+		if mc.WaitMS != nil {
+			if *mc.WaitMS < 1 || *mc.WaitMS > 30000 {
+				return nil, errors.New("local_model.wait_ms must be between 1 and 30000")
+			}
+			p.wait = time.Duration(*mc.WaitMS) * time.Millisecond
+		}
+		cacheDir := modelCacheDirectory(dir, mc.Directory, mc.CacheDirectory)
+		if previous != nil && previous.policy.model != nil && previous.policy.model.dir == mc.Directory && previous.policy.model.cacheDir == cacheDir {
 			p.model = previous.policy.model
 		} else {
-			p.model = newLocalModel(mc.Directory)
+			p.model = newLocalModel(mc.Directory, cacheDir)
 		}
 	}
 	return g, nil

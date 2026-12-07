@@ -1,0 +1,208 @@
+{
+  "repository": "https://github.com/yetone/magpie",
+  "commit": "609e483ffcad985a6da6674ba3574c87e0ca1489",
+  "files": [
+    {
+      "source": "internal/redact/dateword.go",
+      "target": "internal/magpie/redact/dateword.go",
+      "sha256": "4f27c3303fa3e5073f4b3e0a8e34482e632d7bc69bc4ca795637bebfe994d41d"
+    },
+    {
+      "source": "internal/redact/known.go",
+      "target": "internal/magpie/redact/known.go",
+      "sha256": "89acdcc57c6dd389217f0132b98c73e3b1c49d9aa7ebb270a7331febba6e4af5"
+    },
+    {
+      "source": "internal/redact/phone.go",
+      "target": "internal/magpie/redact/phone.go",
+      "sha256": "b2488ae6869f40a900216f5af131c30f399b2fb37be2473b6c3ece516a85a377"
+    },
+    {
+      "source": "internal/redact/rules.go",
+      "target": "internal/magpie/redact/rules.go",
+      "sha256": "9483861b367be5a4467462da8e74d12a367fa456b21f27f50b6d62e4411cc8e9"
+    },
+    {
+      "source": "internal/redact/zhdict.txt",
+      "target": "internal/magpie/redact/zhdict.txt",
+      "sha256": "5fad3ec7c0712870da85c71db3ed621df6fec83e49db06a74cf5123d274643c5"
+    },
+    {
+      "source": "internal/redact/allowkept.go",
+      "target": "internal/magpie/redact/allowkept.go",
+      "sha256": "deba97bd0c5a5cb85c367db427dbe848cdb7aa4b04e3d49d71057615940e9576"
+    },
+    {
+      "source": "internal/redact/shape.go",
+      "target": "internal/magpie/redact/shape.go",
+      "sha256": "670b5eb05bbacd256ee96621e6d90247bd3c58f5c1b5fa69562c649f37226fce"
+    },
+    {
+      "source": "internal/redact/writer.go",
+      "target": "internal/magpie/redact/writer.go",
+      "sha256": "8135be55e9fbeadf345b1d4f0ed9b0306ebda8f235b36c80414d0e082ab55df4"
+    },
+    {
+      "source": "internal/redact/bip39english.txt",
+      "target": "internal/magpie/redact/bip39english.txt",
+      "sha256": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
+    },
+    {
+      "source": "internal/redact/scrub.go",
+      "target": "internal/magpie/redact/scrub.go",
+      "sha256": "1a309ff7a5a1bed40a725067ca176dc10a38fc82894173f92ee213a73524344a"
+    },
+    {
+      "source": "internal/redact/rulememo.go",
+      "target": "internal/magpie/redact/rulememo.go",
+      "sha256": "621a8ebf29594b18a5f8b762f286c1181022b6ff1b806b8603a127ba00d78e0a"
+    },
+    {
+      "source": "internal/redact/redact.go",
+      "target": "internal/magpie/redact/redact.go",
+      "sha256": "72cd290a05794c38a532a2ecae23aa777d3864a5961559a9070fa51ace4fb910"
+    },
+    {
+      "source": "internal/redact/crypto.go",
+      "target": "internal/magpie/redact/crypto.go",
+      "sha256": "1b92e9d30aa2a2e30fa6361d059635793fac10b7310c279cb58e9bf64017d3ef"
+    },
+    {
+      "source": "internal/redact/more.go",
+      "target": "internal/magpie/redact/more.go",
+      "sha256": "dc1968c0daae5596a6555d29bb80f76cdfbee499d75a347683dac305ea2b0eeb"
+    },
+    {
+      "source": "internal/redact/fieldvalue.go",
+      "target": "internal/magpie/redact/fieldvalue.go",
+      "sha256": "52f271c274b93199ddfee7cea8f1610f9494d104c3aacaf60eeee888afdc3a2e"
+    },
+    {
+      "source": "internal/redact/model.go",
+      "target": "internal/magpie/redact/model.go",
+      "sha256": "8e74e6075933d851d0d9fc3306344f25bd5e087aa9840c169fdcb1439caf72eb"
+    },
+    {
+      "source": "internal/redact/zhname.go",
+      "target": "internal/magpie/redact/zhname.go",
+      "sha256": "6ce42c5b9c0786eceb947715da37204683009667805e2439c000211fa4bdfc66"
+    },
+    {
+      "source": "internal/redact/json.go",
+      "target": "internal/magpie/redact/json.go",
+      "sha256": "ddae1cf4933802cf8361f06fa3a719de3c4bb9324e6d5676e097804516fd0495"
+    },
+    {
+      "source": "internal/redact/thingname.go",
+      "target": "internal/magpie/redact/thingname.go",
+      "sha256": "48bf616dcfbbc38910c3ff0671254cf5ffcd7f3327e814744616dbb94e9d14fa"
+    },
+    {
+      "source": "internal/redact/ids.go",
+      "target": "internal/magpie/redact/ids.go",
+      "sha256": "8e7fa466c002e0b82d3f19ac54cb44f56d210dee1e64438835af1427d2001048"
+    },
+    {
+      "source": "internal/lazyre/lazyre.go",
+      "target": "internal/magpie/lazyre/lazyre.go",
+      "sha256": "9e8f59bb60097901d63d011bca4a1621c53b75251f213200a2e9fe6ed3609313"
+    },
+    {
+      "source": "internal/pii/guard/kernel.go",
+      "target": "internal/mask/guard/kernel.go",
+      "sha256": "5445add085e027cf17fc9399505bef6c5140d564267cdb689021bfd9cfa5f4fb"
+    },
+    {
+      "source": "internal/pii/guard/coreml.mlmodel",
+      "target": "internal/mask/guard/coreml.mlmodel",
+      "sha256": "6999c49cf8da41d809d5005cd41e4edf06208af97a4abfc8685e6b1664b5006f"
+    },
+    {
+      "source": "internal/pii/guard/kernel_amd64.go",
+      "target": "internal/mask/guard/kernel_amd64.go",
+      "sha256": "a9957a4f20012e97f39446d6bd90e454a45da9a19f18090994eea00ce00c0ef3"
+    },
+    {
+      "source": "internal/pii/guard/onnx.go",
+      "target": "internal/mask/guard/onnx.go",
+      "sha256": "81fe13f8006890051a3f56596f2a6bc90f5ba7665e5b87800781879f3b21edb9"
+    },
+    {
+      "source": "internal/pii/guard/kernel_arm64.s",
+      "target": "internal/mask/guard/kernel_arm64.s",
+      "sha256": "d054e8c64aba65a8fdeb4c16a934c3765dd0863251bc6dbc728539bfb9fda7a1"
+    },
+    {
+      "source": "internal/pii/guard/guard.go",
+      "target": "internal/mask/guard/guard.go",
+      "sha256": "f59286a835e034e28519f939d2788d24de0caa5cb123e98382690741ff26f75c"
+    },
+    {
+      "source": "internal/pii/guard/embedder.go",
+      "target": "internal/mask/guard/embedder.go",
+      "sha256": "ce00e837ea389a3768dda56301a03502937c7d9648d0ea87c1f6547253c80cf6"
+    },
+    {
+      "source": "internal/pii/guard/coreml.json",
+      "target": "internal/mask/guard/coreml.json",
+      "sha256": "942717bc35bd7ac433a1054a367e79c178fe98abbee6a96ba5c9129b2c3cf47e"
+    },
+    {
+      "source": "internal/pii/guard/tokenizer.go",
+      "target": "internal/mask/guard/tokenizer.go",
+      "sha256": "26d8f88ca87da7582d49562e6078cf695ec7b104a5c2851071cc708d107ec81c"
+    },
+    {
+      "source": "internal/pii/guard/kernel_arm64.go",
+      "target": "internal/mask/guard/kernel_arm64.go",
+      "sha256": "6935c6f8292e9dd4d66ae5d25f58b3fcbbbf74d6c71ef5e2108cee1756243786"
+    },
+    {
+      "source": "internal/pii/guard/coreml.go",
+      "target": "internal/mask/guard/coreml.go",
+      "sha256": "e814a2f250cc828831a71729d71c94d97ccb2c54d293854d31173bd574bc8c70"
+    },
+    {
+      "source": "internal/pii/guard/bert.go",
+      "target": "internal/mask/guard/bert.go",
+      "sha256": "d05408e29a8007894084702026e76f4f1f67f8a722881bb2b33dc8bcddfa2e83"
+    },
+    {
+      "source": "internal/pii/guard/kernel_amd64.s",
+      "target": "internal/mask/guard/kernel_amd64.s",
+      "sha256": "bda3c96e063b1b2f71259a028b18dc2a3086b94f758c2f5691d6c90b14cd0560"
+    },
+    {
+      "source": "internal/pii/guard/coreml/coreml_other.go",
+      "target": "internal/mask/guard/coreml/coreml_other.go",
+      "sha256": "ed9c763e3deefa281db9d1c1db00b270990124e64998a51d6b6573c42b1e74d3"
+    },
+    {
+      "source": "internal/pii/guard/coreml/plan.go",
+      "target": "internal/mask/guard/coreml/plan.go",
+      "sha256": "e4d00e974e78f77a1b12d82c95d359b7003ec5a9805d7ab59b7d1228760d021a"
+    },
+    {
+      "source": "internal/pii/guard/coreml/coreml_darwin.go",
+      "target": "internal/mask/guard/coreml/coreml_darwin.go",
+      "sha256": "5797444ba613aca741b1a50436e9bda710a245f506298587b569a450b338d5b7"
+    },
+    {
+      "source": "internal/pii/find.go",
+      "target": "internal/magpie/pii/find.go",
+      "sha256": "34fa83a80b4e876e6b858e93fd9330f5f8ef22019ee726e0b95ddd9eb67a0660"
+    },
+    {
+      "source": "internal/pii/cache.go",
+      "target": "internal/magpie/pii/cache.go",
+      "sha256": "2763a9286a259d8fc83c49213cc630bcdb69ff5162c9fa3cbf1915a8747f3fe5"
+    }
+  ],
+  "adaptations": [
+    "Rewritten internal import paths and removed prose comments; compiler directives retained.",
+    "Per-credential redactor state and buffered scoped SSE writer in internal/magpie/redact/engine.go; mutable memo state uses pointers.",
+    "Standalone cache and scheduler runtime adapter in internal/magpie/pii/runtime.go.",
+    "Original model Find renamed FindText; context and verified-asset adapters retained.",
+    "CoreML build constraints accept magpie_cpu for CPU-only parity and race tests."
+  ]
+}

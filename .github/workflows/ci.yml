@@ -27,6 +27,12 @@ jobs:
       - name: Lint and test guard with built-in masking
         run: make lint test
 
+      - name: Install pinned masking model
+        run: make model
+
+      - name: Verify Magpie model parity and races
+        run: make test-model-race
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

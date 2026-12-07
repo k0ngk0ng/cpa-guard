@@ -1,0 +1,17 @@
+{
+  "choices": {
+    "0": "{{TERM_3oydaubi}}",
+    "1": "parallel"
+  },
+  "commit": "609e483ffcad985a6da6674ba3574c87e0ca1489",
+  "input": {
+    "model": "alias",
+    "messages": [
+      {
+        "role": "user",
+        "content": "夜莺计划"
+      }
+    ]
+  },
+  "stream": ": keepalive\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"{{TE\"},\"index\":0}]}\r\n\r\ndata: {\"choices\":[{\"index\":1,\"delta\":{\"content\":\"parallel\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"RM_3oyda\"},\"index\":0}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"ubi}}\"},\"index\":0}]}\r\n\r\ndata: [DONE]\n\n"
+}

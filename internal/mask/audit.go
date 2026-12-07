@@ -56,11 +56,11 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 	a.size = min(a.size+1, historySize)
 	if action == "masked" {
 		a.masked++
-	} else {
+	} else if action == "blocked" {
 		a.blocked++
 	}
 	a.mu.Unlock()
-	attrs := []any{"event", "masking", "action", action, "reason", reason, "request_id", e.RequestID, "client", e.Client, "protocol", e.Protocol, "path", e.Path, "kinds", e.Kinds, "upstream_attempted", action == "masked"}
+	attrs := []any{"event", "masking", "action", action, "reason", reason, "request_id", e.RequestID, "client", e.Client, "protocol", e.Protocol, "path", e.Path, "kinds", e.Kinds, "upstream_attempted", action == "masked" || action == "warned"}
 	if status != 0 {
 		attrs = append(attrs, "status", status)
 	}
@@ -132,5 +132,5 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e auditEntry) description() string {
-	return map[string]string{"matches": "已脱敏", "model_unavailable": "模型不可用", "policy": "策略拦截", "attachment": "附件拦截", "signed_content": "签名内容", "processing_limit": "处理上限", "structured_value": "结构化敏感值", "invalid_payload": "无效请求"}[e.Reason]
+	return map[string]string{"matches": "已脱敏", "warning": "仅提醒", "model_unavailable": "模型不可用", "policy": "策略拦截", "attachment": "附件拦截", "signed_content": "签名内容", "processing_limit": "处理上限", "structured_value": "结构化敏感值", "invalid_payload": "无效请求"}[e.Reason]
 }

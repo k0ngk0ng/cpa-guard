@@ -22,6 +22,8 @@
   "admin_key_env": "PAGOR_MASK_ADMIN_KEY",
   "local_model": {
     "directory": "../models/astrlink-guard",
-    "min_score": 0.8
+    "min_score": 0.8,
+    "mode": "auto",
+    "cache_directory": "../models/astrlink-guard/cache"
   }
 }

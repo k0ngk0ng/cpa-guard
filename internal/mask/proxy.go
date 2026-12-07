@@ -10,9 +10,12 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/k0ngk0ng/cpa-guard/internal/magpie/redact"
 )
 
-const bodyLimit = 8 << 20
+const MaxBodyBytes = 8 << 20
+const bodyLimit = MaxBodyBytes
 const responseLimit = 16 << 20
 
 var geminiPath = regexp.MustCompile(`^/(v1beta|v1)/models/([a-zA-Z0-9][a-zA-Z0-9._-]{0,191}):(generateContent|streamGenerateContent|countTokens)$`)
@@ -110,7 +113,7 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 }
 
 type Exchange struct {
-	state    *pass
+	engine   *redact.Engine
 	protocol string
 	ctx      context.Context
 }
@@ -150,7 +153,7 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 		}
 	}
 	d := newDecision(w, v, rt)
-	x := v.begin(g.policy)
+	x := &pass{counts: map[string]int{}, warnings: map[string]int{}}
 	var b []byte
 	if r.Method == "POST" {
 		ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -173,35 +176,55 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 			problem(w, p, 400, err.Error())
 			return nil, nil, 400
 		}
-		if g.policy.model != nil {
-			ctx, cancel := context.WithTimeout(r.Context(), modelBudget)
-			defer cancel()
-			x.modelContext = ctx
-			if _, err = g.policy.model.find(ctx, ""); err != nil {
-				return nil, nil, g.reject(w, d, x, modelUnavailable)
+		if !g.policy.attachments && hasAttachments(m, false, false) {
+			return nil, nil, g.reject(w, d, x, opaqueBody)
+		}
+		options := g.policy.options
+		options.Route = "upstream"
+		options.MinScore = g.policy.threshold
+		options.Seen = func(hit redact.Hit) {
+			if hit.Action == redact.Block {
+				x.blockKind = hit.Kind
+			}
+			if hit.Action == redact.Warn {
+				x.warnings[hit.Kind]++
+			} else {
+				x.counts[hit.Kind]++
 			}
 		}
-		if err = x.transform(m, true, position{}); err != nil {
-			return nil, nil, g.reject(w, d, x, err)
-		}
-		x.modelContext = nil
-		if len(x.learned) > 0 {
-			if err = x.transform(m, true, position{}); err != nil {
-				return nil, nil, g.reject(w, d, x, err)
+		w.Header().Set("X-Cpa-Guard-Mask-Model", "off")
+		if g.policy.model != nil && (options.Secrets || options.Personal) {
+			if texts := redact.ModelTextsJSON(raw); len(texts) > 0 {
+				results, state, e := g.policy.model.read(r.Context(), texts, g.policy.mode, g.policy.wait, g.policy.threshold)
+				w.Header().Set("X-Cpa-Guard-Mask-Model", state)
+				if e != nil {
+					return nil, nil, g.reject(w, d, x, e)
+				}
+				options.NamesByModel = true
+				options.Model = func(asked []string) [][]redact.Found {
+					out := make([][]redact.Found, len(asked))
+					for i, text := range asked {
+						out[i] = results[text]
+					}
+					return out
+				}
 			}
 		}
-		b, err = json.Marshal(m)
-		if err != nil || len(b) > responseLimit || int64(len(b)) > maxBodyBytes {
-			g.audit.record(d, "blocked", "processing_limit", 413, x.counts)
-			problem(w, p, 413, "masked request too large")
-			return nil, nil, 413
+		b, _ = v.engine.MaskJSON(raw, options)
+		if x.blockKind != "" {
+			return nil, nil, g.reject(w, d, x, blocked)
+		}
+		if len(b) > responseLimit || int64(len(b)) > maxBodyBytes {
+			return nil, nil, g.reject(w, d, x, limitError)
 		}
 	}
-	v.remember(x.learned)
+	if len(x.warnings) > 0 {
+		g.audit.record(d, "warned", "warning", 0, x.warnings)
+	}
 	if len(x.counts) > 0 {
 		g.audit.record(d, "masked", "matches", 0, x.counts)
 	}
-	return b, &Exchange{state: x, protocol: p, ctx: r.Context()}, 0
+	return b, &Exchange{engine: v.engine, protocol: p, ctx: r.Context()}, 0
 }
 
 func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (int, error) {
@@ -232,7 +255,7 @@ func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (in
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(res.StatusCode)
-		e := relayEvents(w, res.Body, exchange.state)
+		e := relayEvents(w, res.Body, exchange.engine)
 		if e != nil && exchange.ctx.Err() == nil {
 			wire, _ := json.Marshal(errorBody(p, 502, "upstream stream interrupted"))
 			io.WriteString(w, "event: error\ndata: "+string(wire)+"\n\n")
@@ -244,17 +267,13 @@ func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (in
 		problem(w, p, 502, "upstream response unavailable or too large")
 		return 502, nil
 	}
-	out, e := decode(raw)
-	if e != nil {
+	if _, e = decode(raw); e != nil {
 		problem(w, p, 502, "invalid upstream JSON")
 		return 502, nil
 	}
-	if e = exchange.state.transform(out, false, position{}); e != nil {
-		problem(w, p, 502, "invalid upstream response")
-		return 502, nil
-	}
+	out := exchange.engine.RestoreJSON(raw)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(res.StatusCode)
-	e = json.NewEncoder(w).Encode(out)
+	_, e = w.Write(out)
 	return res.StatusCode, e
 }

@@ -7,7 +7,7 @@ export XDG_CONFIG_HOME := $(CURDIR)/.work/xdg
 export GOTELEMETRY := off
 export GOENV := off
 export GOWORK := off
-export GOTOOLCHAIN := local
+export GOTOOLCHAIN := auto
 export GOFLAGS := -mod=readonly
 
 .PHONY: prepare build lint test test-e2e model test-model package-model
@@ -32,3 +32,8 @@ test-model: build
 	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard" PAGOR_MASK_TEST_MODEL="$(abspath $(MODEL_DIR))" go test -count=1 -run '^TestAstrLink' -json ./e2e > artifacts/model-e2e.jsonl || { cat artifacts/model-e2e.jsonl; exit 1; }
 package-model: model
 	sh scripts/package-model.sh "$(abspath $(MODEL_DIR))"
+
+.PHONY: test-model-race
+test-model-race: prepare
+	go build -race -tags=magpie_cpu -o bin/cpa-guard-model-race .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-model-race" PAGOR_MASK_TEST_MODEL="$(abspath $(MODEL_DIR))" go test -race -count=1 -run '^TestAstrLink' -json ./e2e > artifacts/model-race.jsonl || { cat artifacts/model-race.jsonl; exit 1; }

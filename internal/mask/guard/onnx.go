@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 )
 
@@ -22,9 +24,13 @@ const (
 	tInt64 = 7
 )
 
-func readONNX(b, weights []byte) (map[string]*tensor, error) {
+func readONNX(path string) (map[string]*tensor, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 	var graph []byte
-	err := fields(b, func(num int, wire int, v uint64, data []byte) error {
+	err = fields(b, func(num int, wire int, v uint64, data []byte) error {
 		if num == 7 && wire == 2 {
 			graph = data
 		}
@@ -37,12 +43,12 @@ func readONNX(b, weights []byte) (map[string]*tensor, error) {
 		return nil, errors.New("no graph")
 	}
 	out := map[string]*tensor{}
-
+	ext := map[string][]byte{}
 	err = fields(graph, func(num int, wire int, v uint64, data []byte) error {
 		if num != 5 || wire != 2 {
 			return nil
 		}
-		name, t, err := readTensor(data, weights)
+		name, t, err := readTensor(data, filepath.Dir(path), ext)
 		if err != nil {
 			return fmt.Errorf("initializer %q: %w", name, err)
 		}
@@ -52,7 +58,7 @@ func readONNX(b, weights []byte) (map[string]*tensor, error) {
 	return out, err
 }
 
-func readTensor(b, weights []byte) (string, *tensor, error) {
+func readTensor(b []byte, dir string, ext map[string][]byte) (string, *tensor, error) {
 	t := &tensor{}
 	var name, location string
 	var offset, length int64 = 0, -1
@@ -121,10 +127,17 @@ func readTensor(b, weights []byte) (string, *tensor, error) {
 	}
 	switch {
 	case external:
-		if location != "model_int8.onnx_data" {
-			return name, nil, errors.New("unknown external tensor file")
+		if location != filepath.Base(location) {
+			return name, nil, fmt.Errorf("external data at %q", location)
 		}
-		data := weights
+		data, ok := ext[location]
+		if !ok {
+			data, err = os.ReadFile(filepath.Join(dir, location))
+			if err != nil {
+				return name, nil, err
+			}
+			ext[location] = data
+		}
 		if length < 0 {
 			length = n * size
 		}

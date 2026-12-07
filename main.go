@@ -754,7 +754,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.release()
 
-	body, err := spoolBody(r, p.cfg)
+	var body *spooledBody
+	var err error
+	if p.cfg.Mask != nil {
+		body, err = spoolMaskBody(r, p.cfg)
+	} else {
+		body, err = spoolBody(r, p.cfg)
+	}
 	if body != nil {
 		defer body.cleanup()
 	}

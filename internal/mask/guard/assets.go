@@ -52,15 +52,22 @@ func (a asset) local(dir string) ([]byte, error) {
 }
 
 func Open(dir string) (*Model, error) {
-	parts := make([][]byte, len(files))
-	for i, a := range files {
-		b, e := a.local(dir)
-		if e != nil {
-			return nil, e
+	for _, a := range files {
+		if _, err := a.local(dir); err != nil {
+			return nil, err
 		}
-		parts[i] = b
 	}
-	return load(parts[0], parts[1], parts[2])
+	return Load(dir)
+}
+
+func Installed(dir string) bool {
+	for _, asset := range files {
+		info, err := os.Stat(filepath.Join(dir, asset.name))
+		if err != nil || !info.Mode().IsRegular() || info.Size() != asset.size {
+			return false
+		}
+	}
+	return true
 }
 
 func Install(ctx context.Context, dir string) error {

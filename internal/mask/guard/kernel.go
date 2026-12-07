@@ -2,9 +2,14 @@ package guard
 
 import "math"
 
+var dot4fast func(a, b []int8, out *[4]int32)
+
 func dot4(a, b []int8, out *[4]int32) {
 	k := len(a)
-
+	if dot4fast != nil && k%32 == 0 && k > 0 {
+		dot4fast(a, b, out)
+		return
+	}
 	for j := range out {
 		out[j] = dot(a, b[j*k:j*k+k])
 	}
@@ -43,8 +48,16 @@ func axpy32(c *[32]float32, w float32, v *[32]float32) {
 	}
 }
 
-func scores(q *[32]float32, kt []float32, out []float32) {
+var (
+	scoresFast func(q *[32]float32, kt []float32, out []float32)
+	mixFast    func(c *[32]float32, p, v []float32)
+)
 
+func scores(q *[32]float32, kt []float32, out []float32) {
+	if scoresFast != nil && len(out) > 0 {
+		scoresFast(q, kt, out)
+		return
+	}
 	np := len(out)
 	clear(out)
 	for i, w := range q {
@@ -56,7 +69,10 @@ func scores(q *[32]float32, kt []float32, out []float32) {
 }
 
 func mix(c *[32]float32, p, v []float32) {
-
+	if mixFast != nil && len(p) > 0 {
+		mixFast(c, p, v)
+		return
+	}
 	for u, w := range p {
 		axpy32(c, w, (*[32]float32)(v[u*32:]))
 	}
@@ -103,15 +119,30 @@ func expf(x float32) float32 {
 	return math.Float32frombits(math.Float32bits(y) + uint32(int32(n))<<23)
 }
 
+var (
+	expSubFast func(p []float32, mx float32)
+	geluFast   func(row, bias, smooth []float32)
+)
+
 func expSub(p []float32, mx float32) {
-	for i := range p {
+	i := 0
+	if expSubFast != nil && len(p) >= 8 {
+		i = len(p) &^ 7
+		expSubFast(p[:i], mx)
+	}
+	for ; i < len(p); i++ {
 		p[i] = expf(p[i] - mx)
 	}
 }
 
 func geluRow(row, bias, smooth []float32) {
 	bias, smooth = bias[:len(row)], smooth[:len(row)]
-	for i := range row {
+	i := 0
+	if geluFast != nil && len(row) >= 8 {
+		i = len(row) &^ 7
+		geluFast(row[:i], bias[:i], smooth[:i])
+	}
+	for ; i < len(row); i++ {
 		row[i] = gelu(row[i]+bias[i]) * smooth[i]
 	}
 }

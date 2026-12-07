@@ -14,8 +14,24 @@ import (
 	"strings"
 )
 
-var packages = map[string]string{".": "main", "internal/mask": "mask", "internal/mask/guard": "guard", "internal/lint": "main", "e2e": "e2e"}
+var packages = map[string]string{".": "main", "internal/mask": "mask", "internal/mask/guard": "guard", "internal/mask/guard/coreml": "coreml", "internal/magpie/redact": "redact", "internal/magpie/lazyre": "lazyre", "internal/magpie/pii": "pii", "internal/lint": "main", "e2e": "e2e"}
 var filename = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*\.go$`)
+
+func hasProseComments(file *ast.File) bool {
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			value := comment.Text
+			if strings.HasPrefix(value, "//go:build ") || strings.HasPrefix(value, "//go:embed ") || value == "//go:noescape" {
+				continue
+			}
+			if strings.HasPrefix(value, "/*") && strings.Contains(value, "#cgo") {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
 
 func inspect(path string) error {
 	raw, e := os.ReadFile(path)
@@ -31,7 +47,7 @@ func inspect(path string) error {
 	if e != nil {
 		return e
 	}
-	if packages[dir] != f.Name.Name || len(f.Comments) > 0 {
+	if packages[dir] != f.Name.Name || hasProseComments(f) {
 		return fmt.Errorf("%s: invalid package location or source comment", path)
 	}
 	formatted, e := format.Source(raw)
@@ -75,6 +91,25 @@ func inspect(path string) error {
 	return nil
 }
 
+func inspectAssembly(path string) error {
+	if filepath.ToSlash(filepath.Dir(path)) != "internal/mask/guard" || !regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*\.s$`).MatchString(filepath.Base(path)) {
+		return fmt.Errorf("%s: invalid assembly location or filename", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(raw, []byte("//")) || bytes.Contains(raw, []byte("/*")) {
+		return fmt.Errorf("%s: assembly comments are forbidden", path)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "TEXT ") && !regexp.MustCompile(`^TEXT [ ]*·[a-z][A-Za-z0-9]*\(SB\)`).MatchString(strings.TrimSpace(line)) {
+			return fmt.Errorf("%s: assembly symbols must use mixed caps", path)
+		}
+	}
+	return nil
+}
+
 func run() error {
 	return filepath.WalkDir(".", func(path string, d fs.DirEntry, e error) error {
 		if e != nil {
@@ -88,6 +123,9 @@ func run() error {
 		}
 		if filepath.Ext(path) == ".go" {
 			return inspect(path)
+		}
+		if filepath.Ext(path) == ".s" {
+			return inspectAssembly(path)
 		}
 		return nil
 	})
