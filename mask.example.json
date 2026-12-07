@@ -1,8 +1,4 @@
 {
-  "mask_key_env": "PAGOR_MASK_SEED",
-  "clients": {
-    "example-customer": "CPA_API_KEY"
-  },
   "policy": {
     "words": [
       "夜莺计划"

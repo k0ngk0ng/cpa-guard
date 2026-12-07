@@ -2,7 +2,6 @@ package mask
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -57,11 +56,11 @@ func (g *processor) client(r *http.Request, q url.Values) *vault {
 	for _, name := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key"} {
 		for _, s := range r.Header.Values(name) {
 			if name == "Authorization" {
-				scheme, tok, ok := strings.Cut(s, " ")
-				if !ok || !strings.EqualFold(scheme, "Bearer") {
+				fields := strings.Fields(s)
+				if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
 					return nil
 				}
-				s = tok
+				s = fields[1]
 			}
 			keys = append(keys, s)
 		}
@@ -74,7 +73,7 @@ func (g *processor) client(r *http.Request, q url.Values) *vault {
 	if len(keys) != 1 || keys[0] == "" {
 		return nil
 	}
-	return g.clients[sha256.Sum256([]byte(keys[0]))]
+	return g.clients.get(keys[0])
 }
 
 func problem(w http.ResponseWriter, p string, n int, msg string) {

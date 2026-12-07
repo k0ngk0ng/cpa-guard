@@ -101,7 +101,7 @@ func TestAuditLogAndPage(t *testing.T) {
 	if r := rows[1]; r.Action != "blocked" || r.Reason != "policy" || r.Kinds["DENIED"] != 1 || r.UpstreamAttempted || r.RequestID != id {
 		t.Fatal(r)
 	}
-	if r := rows[2]; r.Reason != "model_unavailable" || r.Client != "b" || r.UpstreamAttempted {
+	if r := rows[2]; r.Reason != "model_unavailable" || r.Client == "" || r.Client == rows[0].Client || r.UpstreamAttempted {
 		t.Fatal(r)
 	}
 	for _, v := range []string{term, email, "HOLD-945", "{{", "vendor-test-key", "client-a-test", "admin-test-password", "private request text"} {

@@ -6,7 +6,7 @@
 Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 ```
 
-Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Enable it with `MASK_CONFIG_FILE`; the standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
+Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Starting with v0.2.2, the guard automatically reads `mask.json` from the working directory; use `MASK_CONFIG_FILE` only to override its path. No server-side CPA key or client allow list is needed. The standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
 
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
@@ -22,7 +22,8 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | --- | ---: | --- |
 | `APP_PORT` | `8217` | Listening port when `LISTEN_ADDR` is unset |
 | `UPSTREAM_URL` | `http://127.0.0.1:8317` | Existing CPA endpoint |
-| `MASK_CONFIG_FILE` | unset | Enable in-process text masking with a JSON configuration file |
+| `MASK_CONFIG_FILE` | `mask.json` | Mask configuration in the working directory; an absent default disables masking, and an explicit path must exist |
+| `PAGOR_MASK_SEED` | unset | Stable seed of at least 32 bytes, required only when masking is enabled |
 | `MODEL_ACL_FILE` | `model-acl.toml` | ACL file in the working directory; optional path override (legacy JSON also supported) |
 | `MAX_ATTEMPTS` | `100` | Total attempts, capped at 500 |
 | `MAX_ELAPSED_MS` | `3300000` in the example | Overall retry budget |

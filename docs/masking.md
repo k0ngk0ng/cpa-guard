@@ -8,43 +8,56 @@ cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON 或 SSE 响�
 
 例如，保护词为「夜莺计划」时，客户发出「给夜莺计划写一份摘要」，上游会看到「给 {{TERM_…}} 写一份摘要」。模型在正文或工具参数里引用这个占位符时，客户会收到「夜莺计划」。实际标识有 16 位 Base32 后缀。
 
-## 从 0.1.12 或 0.2.0 升级
+## 版本与升级
 
-0.1.12 和 0.2.0 的 cpa-guard 二进制不支持 `MASK_CONFIG_FILE`。先从 [v0.2.1 发布页](https://github.com/k0ngk0ng/cpa-guard/releases/tag/v0.2.1) 下载对应架构的普通 cpa-guard 发布包。使用原安装器的部署，可在解压目录执行以下命令升级。
+从 v0.2.2 开始，Mask 默认读取工作目录中的 `mask.json`，并根据请求中的原始凭据隔离还原映射。内置 Mask 首次发布于 v0.2.1，该版本仍需要显式路径和客户列表。0.1.12 和 0.2.0 的 cpa-guard 二进制不具备内置 Mask。
 
-```sh
-sudo ./cpa-guard-install --version 0.2.1
-```
+从 [v0.2.2 发布页](https://github.com/k0ngk0ng/cpa-guard/releases/tag/v0.2.2) 下载对应架构的普通 cpa-guard 发布包。使用原安装器的部署，可在解压目录执行 `sudo ./cpa-guard-install --version 0.2.2` 升级。
 
-安装器保留已有 `.env`。现有的 `APP_PORT=8217`、`UPSTREAM_URL`、重试参数和 `model-acl.toml` 继续使用。升级后按下一节新增 Mask 配置，再重启服务。
+现有的 `APP_PORT=8217`、`UPSTREAM_URL`、重试参数和 `model-acl.toml` 继续使用。从 v0.2.1 升级且已启用 Mask 时，需要删除 JSON 配置中的 `clients` 字段，否则新版本会拒绝加载配置；服务环境中的 `CPA_API_KEY` 不再由 Mask 使用。保留 `MASK_CONFIG_FILE` 可以继续指定原来的配置路径；移除这个变量时，将配置放到工作目录中的 `mask.json`。
 
 ## 启用
 
-使用普通 cpa-guard 发布包即可。源码构建需要 Go 1.24 或更高版本，在仓库根目录执行 `make build`，生成 `bin/cpa-guard`。以下启动示例使用源码构建路径；直接解压发布包时，使用 `./cpa-guard` 启动。
+源码构建需要 Go 1.24 或更高版本。在仓库根目录执行 `make build`，生成 `bin/cpa-guard`。以下启动示例使用源码构建路径，解压发布包后使用 `./cpa-guard` 启动。
 
-复制配置示例。`clients` 将客户标识映射到保存现有 CPA API Key 的环境变量名；该密钥同时用于客户识别和 CPA 鉴权。启用 Mask 后，仅接受配置中的客户凭据。每个客户使用独立的还原映射。
+guard 与 ACL 使用相同的配置发现方式：启动时自动检查工作目录中的 `mask.json`。使用安装器的部署，默认路径为 `/home/cliproxy/cpa-guard/mask.json`，与 `.env` 和 `model-acl.toml` 位于同一目录。默认文件不存在时，Mask 关闭，原有转发行为保持不变。
+
+复制配置示例，并在启动环境中设置固定的 `PAGOR_MASK_SEED`。
 
 ```sh
-cp mask.example.json mask.local.json
-export MASK_CONFIG_FILE="$PWD/mask.local.json"
-export PAGOR_MASK_SEED="$(openssl rand -hex 32)"
-export CPA_API_KEY='现有的 CPA API Key'
-export UPSTREAM_URL='http://127.0.0.1:8317'
+cp mask.example.json mask.json
+export PAGOR_MASK_SEED="eb0d50f7c9418e3ab6c67d0a854f9280316a7bb9882c4a5478f12e9035de6c2b"
 ./bin/cpa-guard
 ```
 
-保存种子供下次启动使用。生产部署时，通过密钥管理工具注入种子和客户密钥，并在入口终止 TLS。使用现有安装器时，将配置放在 `/home/cliproxy/cpa-guard/mask.local.json`，在服务的 `.env` 中设置 `MASK_CONFIG_FILE`、`PAGOR_MASK_SEED` 和配置引用的客户密钥，然后重启 guard。
+上面的种子是格式示例。可以用 `openssl rand -hex 32` 生成自己的值，并固定保存供后续启动使用。使用安装器时，只需在服务的 `.env` 中增加一行；无需增加客户端或上游密钥。
 
-客户端继续访问 8217，使用原 CPA 密钥和实际模型名。
+```dotenv
+PAGOR_MASK_SEED=eb0d50f7c9418e3ab6c67d0a854f9280316a7bb9882c4a5478f12e9035de6c2b
+```
+
+最小的 `mask.json` 如下，内置检测规则始终生效，`words` 用于补充业务词。
+
+```json
+{
+  "policy": {
+    "words": ["夜莺计划"]
+  }
+}
+```
+
+客户端继续访问 8217，使用原来的凭据和实际模型名。guard 将原凭据原样传给 CPA，Mask 不需要 `CPA_API_KEY` 环境变量或客户白名单。
 
 ```sh
 curl -sS http://127.0.0.1:8217/v1/chat/completions \
-  -H "Authorization: Bearer $CPA_API_KEY" \
+  -H 'Authorization: Bearer 原有的CPA密钥' \
   -H 'Content-Type: application/json' \
   -d '{"model":"gpt-4.1-mini","messages":[{"role":"user","content":"请重复项目名：夜莺计划"}]}'
 ```
 
-`MASK_CONFIG_FILE` 未设置时，guard 保持原有转发行为。显式配置的文件缺失或无效会阻止启动。Mask 配置仅包含策略、客户、管理员凭据和可选本地模型；监听地址由 `APP_PORT` 或 `LISTEN_ADDR` 控制，上游地址由 `UPSTREAM_URL` 控制。旧配置中的 `listen` 和 `upstreams` 字段会被拒绝。
+`MASK_CONFIG_FILE` 仅用于覆盖默认路径，显式指定的文件必须存在。默认文件存在但不可读、JSON 无效、种子缺失或不足 32 字节时，guard 拒绝启动。默认文件的损坏符号链接也会阻止启动。若需要使用其他种子环境变量名，可在 JSON 中设置 `mask_key_env`；默认值为 `PAGOR_MASK_SEED`。
+
+Mask 配置只包含策略、可选的种子环境变量名、管理员凭据和本地模型设置。监听地址由 `APP_PORT` 或 `LISTEN_ADDR` 控制，上游地址由 `UPSTREAM_URL` 控制。旧配置中的 `listen`、`upstreams` 和 `clients` 字段会被拒绝。
 
 ## 转发与权限
 
@@ -85,7 +98,7 @@ Mask 保留原始凭据、模型名和协议路径。guard 的模型 ACL 先检�
 | `action=masked` | guard 已替换匹配值，开始尝试向上游发送。`upstream_attempted=true`；上游最终是否成功由业务响应给出 |
 | `action=blocked` | guard 在转发前拒绝请求，`upstream_attempted=false`。例如 `reason=policy` 表示命中拦截规则，`reason=model_unavailable` 表示模型不可用 |
 | `kinds` | 按替换后的类型统计命中位置数。拦截规则在第一次命中时停止扫描，并记录该类型 |
-| `client`、`path`、`request_id` | 配置中的客户标识、协议路径和 guard 生成的请求编号。记录中不写入正文、原始敏感值、占位符或凭据 |
+| `client`、`path`、`request_id` | 由请求凭据派生的匿名客户标识、协议路径和 guard 生成的请求编号。记录中不写入正文、原始敏感值、占位符或凭据 |
 
 使用容器或服务管理器时，查看该进程的日志即可。直接从终端运行可将日志追加到文件，重启后继续查看。
 
@@ -105,11 +118,11 @@ rg '"action":"blocked"' cpa-guard-mask.log | tail -20
 
 ## 配置热更新
 
-guard 在每个请求开始时检查 `MASK_CONFIG_FILE` 指定的 JSON 文件。编辑词表、规则、客户或本地模型设置后，保存文件即可。新配置通过完整校验后从下一个请求生效，已开始的请求和 SSE 响应继续使用各自的快照。推荐先写临时文件，再在同一目录内重命名替换。
+Mask 已启用时，guard 在每个请求开始时检查启动时选定的 JSON 文件。编辑词表、规则或本地模型设置后，保存文件即可。新配置通过完整校验后从下一个请求生效，已开始的请求和 SSE 响应继续使用各自的快照。推荐先写临时文件，再在同一目录内重命名替换。
 
 文件读取失败或配置无效时，进程保留上一次有效配置，并在标准错误输出报告失败。首次启动需要有效配置。更改 guard 的监听地址、上游地址或 `MASK_CONFIG_FILE` 路径需要重启。配置引用的环境变量来自进程启动时的环境；轮换凭据时，可切换到进程已有的另一环境变量名，或由部署工具替换环境并重启。
 
-客户 ID 和种子保持不变时，修改规则或轮换客户访问密钥都会保留该客户的还原映射。删除客户后，新请求立即失去该客户的访问权限。种子变更或客户 ID 变更会启用新的映射。
+请求凭据和种子保持不变时，修改规则会保留还原映射。更换凭据或种子会启用新的映射。Mask 不维护客户准入列表；访问权限继续由原有 ACL 和 CPA 鉴权决定。首次启动时默认文件不存在的实例，需要新增文件后重启才能启用 Mask。停用时，移除默认文件、取消显式路径覆盖并重启；运行中的文件读取失败会保留上一次有效策略。
 
 ## 使用本地小模型
 
@@ -143,13 +156,15 @@ guard 默认只用规则和词表。在仓库根目录执行 `make model`，将�
 }
 ```
 
-模型检查消息正文和文本工具参数，按置信度筛选后与规则结果合并，使用现有的客户映射和流式还原机制。协议 ID 和工具名保持原样，schema 中的说明文字按规则处理。模型已启用但文件缺失、校验失败、单个待推理文本超过 256 KiB，或推理超出每请求 30 秒的等待预算时，本次调用返回 `503`，业务请求不会发给上游。补齐文件后，新请求会重新加载。模型能力和代码来源见 [第三方说明](../NOTICE.md)。
+模型检查消息正文和文本工具参数，按置信度筛选后与规则结果合并，使用按请求凭据隔离的映射和流式还原机制。协议 ID 和工具名保持原样，schema 中的说明文字按规则处理。模型已启用但文件缺失、校验失败、单个待推理文本超过 256 KiB，或推理超出每请求 30 秒的等待预算时，本次调用返回 `503`，业务请求不会发给上游。补齐文件后，新请求会重新加载。模型能力和代码来源见 [第三方说明](../NOTICE.md)。
 
 ## 映射和流式响应
 
-同一客户、类型和原值产生同一个占位符。客户标识和 guard 种子派生出独立 HMAC 密钥，原值映射仅存于进程内存。每个客户最多保留 4096 项、8 MiB 原值，超过 1 小时未在请求中使用的项会在下次请求时清理。进行中的请求有独立的映射快照。较长的已知值出现在后续请求中时仍会被识别。
+同一请求凭据、类型和原值产生同一个占位符。guard 用种子和请求凭据派生匿名标识及独立的 HMAC 密钥，不在映射缓存中保存原始凭据。不同凭据的还原映射相互隔离，普通 JSON、SSE、重试及策略热更新使用同一隔离方式。
 
-更换种子或客户标识会改变占位符。进程重启后，携带原始历史的请求可重建映射。仅由上游保管历史的会话依赖原实例内存，多副本部署应按客户固定路由。映射缺失或模型改写了标识的主体时，客户端会看到上游的文本。
+进程最多缓存 256 个凭据的映射，超过数量时淘汰最久未使用的凭据；超过 1 小时未使用的凭据会在后续请求中清理。每个凭据最多保留 4096 项、8 MiB 原值，超过 1 小时未在请求中使用的项会在下次请求时清理。进行中的请求保留独立的映射快照，不受缓存淘汰或策略更新影响。较长的已知值出现在后续请求中时仍会被识别。
+
+更换种子或请求凭据会改变占位符。进程重启后，携带原始历史的请求可重建映射。仅由上游保管历史的会话依赖原实例内存，多副本部署应按客户固定路由。映射缺失或模型改写了标识的主体时，客户端会看到上游的文本。
 
 SSE 按候选项、内容块或工具调用分别拼接被拆开的标识，心跳及时转发。常规响应最大 16 MiB，每个 SSE 事件最大 2 MiB。无效请求、规则拦截和不支持的接口都在访问上游之前返回，流传输中断时返回流错误。guard 不记录请求正文、响应正文和凭据。
 
@@ -164,6 +179,6 @@ make lint
 make test
 ```
 
-端到端测试启动一个真实 cpa-guard 进程和本机 HTTP 模拟上游，同时断言上游收到的占位符、原 CPA 凭据和客户端收到的原值。覆盖三种协议、普通与流式响应、工具参数、租户隔离、跨轮复用、拦截、热更新、503 和 SSE 错误重试、按密钥重试及模型 ACL。运行结果写入 `artifacts/tests.jsonl`；单独执行 `make test-e2e` 可生成 `artifacts/e2e.jsonl`。审计示例写入 `artifacts/masking-sample.jsonl` 和 `artifacts/masking-preview.html`。编译缓存、测试临时目录和二进制都在仓库目录内。
+端到端测试启动一个真实 cpa-guard 进程和本机 HTTP 模拟上游，同时断言上游收到的占位符、原 CPA 凭据和客户端收到的原值。覆盖三种协议、普通与流式响应、工具参数、租户隔离、跨轮复用、默认文件与显式路径、缺失或无效配置、未预配置的凭据透传、并发凭据隔离、映射缓存淘汰、拦截、热更新、503 和 SSE 错误重试、按密钥重试及模型 ACL。运行结果写入 `artifacts/tests.jsonl`；单独执行 `make test-e2e` 可生成 `artifacts/e2e.jsonl`。审计示例写入 `artifacts/masking-sample.jsonl` 和 `artifacts/masking-preview.html`。编译缓存、测试临时目录和二进制都在仓库目录内。
 
 安装模型后，执行 `make test-model`。该测试使用真实权重热启用、停用模型，并分别检查模拟上游与客户端收到的文本，结果写入 `artifacts/model-e2e.jsonl`。

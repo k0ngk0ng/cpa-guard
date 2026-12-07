@@ -14,10 +14,17 @@ import (
 	"github.com/k0ngk0ng/cpa-guard/internal/mask/guard"
 )
 
+const defaultMaskConfigFile = "mask.json"
+
 func loadMaskConfig() (*mask.Service, error) {
 	path := strings.TrimSpace(os.Getenv("MASK_CONFIG_FILE"))
 	if path == "" {
-		return nil, nil
+		path = defaultMaskConfigFile
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return nil, nil
+		} else if err != nil {
+			return nil, fmt.Errorf("unable to inspect default mask.json")
+		}
 	}
 	service, err := mask.Load(path)
 	if err != nil {

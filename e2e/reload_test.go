@@ -87,7 +87,7 @@ func TestReloadNextRequest(t *testing.T) {
 	if strings.Contains(s, "银杏工程") || !strings.Contains(s, "{{TERM_") {
 		t.Fatal("next request missed edit", s)
 	}
-	for _, invalid := range []string{`{"policy":`, `{}`} {
+	for _, invalid := range []string{`{"policy":`, `{"unexpected":true}`} {
 		replaceSettings(t, f, []byte(invalid))
 		if n, _ := ask(t, f, "请看银杏工程", "client-a-test"); n != 200 {
 			t.Fatal(n)
@@ -96,13 +96,10 @@ func TestReloadNextRequest(t *testing.T) {
 			t.Fatal("invalid edit discarded policy")
 		}
 	}
-	c["clients"] = map[string]string{"a": "PM_E2E_B"}
+	c["mask_key_env"] = "PM_E2E_NEXT_SEED"
 	saveSettings(t, f, c)
-	if n, _ := ask(t, f, term, "client-a-test"); n != 401 {
-		t.Fatal("revoked key", n)
-	}
-	if n, o := ask(t, f, "continue", "client-b-test"); n != 200 || !strings.Contains(o, term) {
-		t.Fatal("same customer rotated credential", n, o)
+	if n, o := ask(t, f, "continue", "client-a-test"); n != 200 || strings.Contains(o, term) || !strings.Contains(o, "{{TERM_") {
+		t.Fatal("seed rotation reused the old mapping", n, o)
 	}
 	<-seen
 }
@@ -221,10 +218,10 @@ func TestReloadDuringStream(t *testing.T) {
 		t.Fatal("stream did not start")
 	}
 	c := settingsOf(t, f)
-	c["clients"] = map[string]string{"b": "PM_E2E_B"}
+	c["policy"].(map[string]any)["rules"] = []any{map[string]any{"kind": "UPDATED", "pattern": "RELOAD-[0-9]+", "action": "block"}}
 	saveSettings(t, f, c)
-	if n, _ := ask(t, f, term, "client-a-test"); n != 401 {
-		t.Fatal("revocation did not take effect during stream", n)
+	if n, _ := ask(t, f, "RELOAD-123", "client-a-test"); n != 400 {
+		t.Fatal("policy update did not take effect during stream", n)
 	}
 	resume()
 	out := <-done

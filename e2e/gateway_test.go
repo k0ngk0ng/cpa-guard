@@ -37,13 +37,25 @@ func start(t *testing.T, serve http.HandlerFunc) *fixture {
 
 func startGuard(t *testing.T, serve http.HandlerFunc, masking bool, acl string) *fixture {
 	t.Helper()
+	return startGuardAt(t, serve, masking, acl, "")
+}
+
+func startGuardAt(t *testing.T, serve http.HandlerFunc, masking bool, acl, override string) *fixture {
+	t.Helper()
 	f := &fixture{}
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.requests.Add(1); serve(w, r) }))
 	t.Cleanup(origin.Close)
 	base := origin.URL + "/up"
 	dir := t.TempDir()
-	config := map[string]any{"mask_key_env": "PM_E2E_SEED", "clients": map[string]string{"a": "PM_E2E_A", "b": "PM_E2E_B"}, "policy": map[string]any{"words": []string{term, "quill\"desk", "Blue Olives"}, "ignore_case": true, "rules": []any{map[string]any{"kind": "DENIED", "pattern": "HOLD-[0-9]+", "action": "block"}, map[string]any{"kind": "PROJECT", "pattern": "Internal#[0-9]+"}}}}
-	path := filepath.Join(dir, "config.json")
+	config := map[string]any{"policy": map[string]any{"words": []string{term, "quill\"desk", "Blue Olives"}, "ignore_case": true, "rules": []any{map[string]any{"kind": "DENIED", "pattern": "HOLD-[0-9]+", "action": "block"}, map[string]any{"kind": "PROJECT", "pattern": "Internal#[0-9]+"}}}}
+	name := "config.json"
+	if masking {
+		name = "mask.json"
+	}
+	if override != "" {
+		name = override
+	}
+	path := filepath.Join(dir, name)
 	f.configPath = path
 	b, err := json.Marshal(config)
 	if err != nil {
@@ -65,7 +77,7 @@ func startGuard(t *testing.T, serve http.HandlerFunc, masking bool, acl string) 
 	cmd := exec.Command(exe)
 	cmd.Dir = dir
 	maskPath := ""
-	if masking {
+	if masking && override != "" {
 		maskPath = path
 	}
 	aclPath := ""
@@ -75,7 +87,7 @@ func startGuard(t *testing.T, serve http.HandlerFunc, masking bool, acl string) 
 			t.Fatal(err)
 		}
 	}
-	cmd.Env = append(os.Environ(), "PM_E2E_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_A=client-a-test", "PM_E2E_B=client-b-test", "PM_E2E_ADMIN=admin-test-password", "LISTEN_ADDR="+address, "UPSTREAM_URL="+base, "MASK_CONFIG_FILE="+maskPath, "MODEL_ACL_FILE="+aclPath, "BODY_DIR="+dir, "MAX_ATTEMPTS=3", "INITIAL_BACKOFF_MS=0", "MAX_BACKOFF_MS=0", "RETRY_429_ENABLED=false", "METRICS_ENABLED=false")
+	cmd.Env = append(os.Environ(), "PAGOR_MASK_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_NEXT_SEED=another-seed-with-at-least-thirty-two-bytes", "CPA_API_KEY=", "PM_E2E_ADMIN=admin-test-password", "LISTEN_ADDR="+address, "UPSTREAM_URL="+base, "MASK_CONFIG_FILE="+maskPath, "MODEL_ACL_FILE="+aclPath, "BODY_DIR="+dir, "MAX_ATTEMPTS=3", "INITIAL_BACKOFF_MS=0", "MAX_BACKOFF_MS=0", "RETRY_429_ENABLED=false", "METRICS_ENABLED=false")
 	stdout, err := os.Create(filepath.Join(dir, "stdout.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +235,6 @@ func TestDenialsNeverReachUpstream(t *testing.T) {
 		path, body, key string
 		status          int
 	}{
-		{"/v1/chat/completions", `{"messages":[]}`, "wrong", 401},
 		{"/v1/chat/completions", `{"messages":[]}`, "", 401},
 		{"/v1/chat/completions", `{"input":`, "client-a-test", 400},
 		{"/v1/chat/completions", `{"input":"HOLD-945","model":"alias"}`, "client-a-test", 400},
