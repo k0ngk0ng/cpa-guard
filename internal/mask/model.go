@@ -177,7 +177,7 @@ func (m *localModel) read(ctx context.Context, texts []string, mode string, wait
 		if mode == "strict" {
 			return nil, "unavailable", modelUnavailable
 		}
-		return nil, "unavailable", nil
+		return map[string][]redact.Found{}, "unavailable", nil
 	default:
 		m.behind.Store(0)
 	}

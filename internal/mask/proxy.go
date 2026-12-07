@@ -200,13 +200,15 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 				if e != nil {
 					return nil, nil, g.reject(w, d, x, e)
 				}
-				options.NamesByModel = true
-				options.Model = func(asked []string) [][]redact.Found {
-					out := make([][]redact.Found, len(asked))
-					for i, text := range asked {
-						out[i] = results[text]
+				if results != nil {
+					options.NamesByModel = true
+					options.Model = func(asked []string) [][]redact.Found {
+						out := make([][]redact.Found, len(asked))
+						for i, text := range asked {
+							out[i] = results[text]
+						}
+						return out
 					}
-					return out
 				}
 			}
 		}

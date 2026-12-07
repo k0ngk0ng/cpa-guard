@@ -48,6 +48,33 @@ func TestModelAutoUnavailableUsesRules(t *testing.T) {
 	}
 }
 
+func TestMagpieUninstalledAutoModelMatchesRulesOnly(t *testing.T) {
+	seen := make(chan []byte, 2)
+	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+		body := []byte(received(r))
+		seen <- body
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	})
+	config := settingsOf(t, f)
+	input := `{"model":"alias","input":"请通知小王，联系老李，负责人张先生，客户王小明。"}`
+	config["local_model"] = map[string]any{"directory": t.TempDir(), "mode": "auto"}
+	saveSettings(t, f, config)
+	if n, out := send(t, f, "/v1/responses", input, "Authorization", "Bearer unavailable-model-key"); n != 200 {
+		t.Fatal(n, out)
+	}
+	withMissingModel := <-seen
+	delete(config, "local_model")
+	saveSettings(t, f, config)
+	if n, out := send(t, f, "/v1/responses", input, "Authorization", "Bearer rules-only-key"); n != 200 {
+		t.Fatal(n, out)
+	}
+	withoutModel := <-seen
+	if canonicalParity(t, withMissingModel, true) != canonicalParity(t, withoutModel, true) {
+		t.Fatalf("uninstalled automatic model changed Magpie's rule-only output: %s / %s", withMissingModel, withoutModel)
+	}
+}
+
 func TestAstrLinkBoundedWaitAndBackgroundCache(t *testing.T) {
 	directory := os.Getenv("PAGOR_MASK_TEST_MODEL")
 	if directory == "" {
