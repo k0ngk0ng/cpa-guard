@@ -9,11 +9,6 @@ permissions:
   contents: write
 
 jobs:
-  mask:
-    uses: ./.github/workflows/mask.yml
-    with:
-      package: true
-
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -26,18 +21,17 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check formatting
-        shell: bash
-        run: test -z "$(gofmt -l .)"
-
       - name: Check installer syntax
         run: bash -n scripts/cpa-guard-install
 
-      - name: Vet
-        run: go vet ./...
+      - name: Lint and test guard with built-in masking
+        run: make lint test
 
-      - name: Test
-        run: go test -race ./...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-tests
+          path: artifacts/
 
   build:
     needs: verify
@@ -74,7 +68,8 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH="${GOARCH}" \
             go build -trimpath -ldflags "-s -w -X main.version=${version}" \
             -o "dist/${archive}/cpa-guard" .
-          cp .env.example scripts/cpa-guard-install "dist/${archive}/"
+          cp .env.example mask.example.json NOTICE.md scripts/cpa-guard-install "dist/${archive}/"
+          cp -R docs examples licenses "dist/${archive}/"
           chmod 755 "dist/${archive}/cpa-guard-install"
           tar -czf "dist/${archive}.tar.gz" -C "dist/${archive}" .
           sha256sum "dist/${archive}.tar.gz" > "dist/${archive}.tar.gz.sha256"
@@ -89,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build, mask]
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Download release archives

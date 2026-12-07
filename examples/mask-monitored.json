@@ -1,17 +1,7 @@
 {
-  "listen": "127.0.0.1:8318",
   "mask_key_env": "PAGOR_MASK_SEED",
   "clients": {
-    "example-customer": "PAGOR_MASK_CLIENT_KEY"
-  },
-  "upstreams": {
-    "openai": {
-      "base_url": "https://api.openai.com",
-      "key_env": "OPENAI_API_KEY",
-      "models": {
-        "private-chat": "gpt-4.1-mini"
-      }
-    }
+    "example-customer": "CPA_API_KEY"
   },
   "policy": {
     "words": [

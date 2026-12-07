@@ -1,4 +1,4 @@
-package gateway
+package mask
 
 import (
 	"crypto/rand"
@@ -82,7 +82,7 @@ func (a *auditTrail) view() auditView {
 	return out
 }
 
-func (g *Gateway) reject(w http.ResponseWriter, d auditEntry, x *pass, err error) {
+func (g *processor) reject(w http.ResponseWriter, d auditEntry, x *pass, err error) int {
 	reason, status := "invalid_payload", 400
 	switch {
 	case errors.Is(err, modelUnavailable):
@@ -104,9 +104,10 @@ func (g *Gateway) reject(w http.ResponseWriter, d auditEntry, x *pass, err error
 	}
 	g.audit.record(d, "blocked", reason, status, kinds)
 	problem(w, d.Protocol, status, err.Error())
+	return status
 }
 
-func (g *Gateway) dashboard(w http.ResponseWriter, r *http.Request) {
+func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 	if !g.adminEnabled {
 		http.NotFound(w, r)
 		return

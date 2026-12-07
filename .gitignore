@@ -6,3 +6,9 @@
 /model-acl.json
 /model-acl.toml
 /.work/
+
+/bin/
+/artifacts/
+/models/
+/mask.local.json
+/modules/pagor-mask/

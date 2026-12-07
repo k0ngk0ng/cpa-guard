@@ -17,7 +17,7 @@ import (
 )
 
 func TestModelRevision(t *testing.T) {
-	result, err := exec.Command(os.Getenv("PAGOR_MASK_TEST_BINARY"), "-model-revision").Output()
+	result, err := exec.Command(os.Getenv("CPA_GUARD_TEST_BINARY"), "-model-revision").Output()
 	if err != nil || !regexp.MustCompile("^[0-9a-f]{40}\n$").Match(result) {
 		t.Fatalf("invalid model revision: %q (%v)", result, err)
 	}
@@ -79,13 +79,12 @@ func TestReloadNextRequest(t *testing.T) {
 	c := settingsOf(t, f)
 	policy := c["policy"].(map[string]any)
 	policy["words"] = []string{"银杏工程"}
-	c["upstreams"].(map[string]any)["openai"].(map[string]any)["models"] = map[string]string{"alias": "changed-model"}
 	saveSettings(t, f, c)
 	if n, o := ask(t, f, "请看银杏工程", "client-a-test"); n != 200 || !strings.Contains(o, term) {
 		t.Fatal("map lost on reload", n, o)
 	}
 	s := <-seen
-	if strings.Contains(s, "银杏工程") || !strings.Contains(s, "{{TERM_") || !strings.Contains(s, "changed-model") {
+	if strings.Contains(s, "银杏工程") || !strings.Contains(s, "{{TERM_") {
 		t.Fatal("next request missed edit", s)
 	}
 	for _, invalid := range []string{`{"policy":`, `{}`} {

@@ -1,10 +1,10 @@
 package e2e
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,15 +32,17 @@ type fixture struct {
 
 func start(t *testing.T, serve http.HandlerFunc) *fixture {
 	t.Helper()
+	return startGuard(t, serve, true, "")
+}
+
+func startGuard(t *testing.T, serve http.HandlerFunc, masking bool, acl string) *fixture {
+	t.Helper()
 	f := &fixture{}
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.requests.Add(1); serve(w, r) }))
 	t.Cleanup(origin.Close)
 	base := origin.URL + "/up"
 	dir := t.TempDir()
-	config := map[string]any{"listen": "127.0.0.1:0", "mask_key_env": "PM_E2E_SEED", "clients": map[string]string{"a": "PM_E2E_A", "b": "PM_E2E_B"}, "policy": map[string]any{"words": []string{term, "quill\"desk", "Blue Olives"}, "ignore_case": true, "rules": []any{map[string]any{"kind": "DENIED", "pattern": "HOLD-[0-9]+", "action": "block"}, map[string]any{"kind": "PROJECT", "pattern": "Internal#[0-9]+"}}}, "upstreams": map[string]any{}}
-	for _, p := range []string{"openai", "anthropic", "gemini"} {
-		config["upstreams"].(map[string]any)[p] = map[string]any{"base_url": base, "key_env": "PM_E2E_UP", "models": map[string]string{"alias": "actual"}}
-	}
+	config := map[string]any{"mask_key_env": "PM_E2E_SEED", "clients": map[string]string{"a": "PM_E2E_A", "b": "PM_E2E_B"}, "policy": map[string]any{"words": []string{term, "quill\"desk", "Blue Olives"}, "ignore_case": true, "rules": []any{map[string]any{"kind": "DENIED", "pattern": "HOLD-[0-9]+", "action": "block"}, map[string]any{"kind": "PROJECT", "pattern": "Internal#[0-9]+"}}}}
 	path := filepath.Join(dir, "config.json")
 	f.configPath = path
 	b, err := json.Marshal(config)
@@ -50,16 +52,36 @@ func start(t *testing.T, serve http.HandlerFunc) *fixture {
 	if err = os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
-	exe := os.Getenv("PAGOR_MASK_TEST_BINARY")
+	exe := os.Getenv("CPA_GUARD_TEST_BINARY")
 	if exe == "" {
-		t.Fatal("run make test")
+		t.Fatal("run make test-e2e")
 	}
-	cmd := exec.Command(exe, "-config", path)
-	cmd.Env = append(os.Environ(), "PM_E2E_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_A=client-a-test", "PM_E2E_B=client-b-test", "PM_E2E_UP=vendor-test-key", "PM_E2E_ADMIN=admin-test-password")
-	stdout, err := cmd.StdoutPipe()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	address := listener.Addr().String()
+	listener.Close()
+	cmd := exec.Command(exe)
+	cmd.Dir = dir
+	maskPath := ""
+	if masking {
+		maskPath = path
+	}
+	aclPath := ""
+	if acl != "" {
+		aclPath = filepath.Join(dir, "model-acl.toml")
+		if err := os.WriteFile(aclPath, []byte(acl), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd.Env = append(os.Environ(), "PM_E2E_SEED=mock-seed-with-at-least-thirty-two-bytes", "PM_E2E_A=client-a-test", "PM_E2E_B=client-b-test", "PM_E2E_ADMIN=admin-test-password", "LISTEN_ADDR="+address, "UPSTREAM_URL="+base, "MASK_CONFIG_FILE="+maskPath, "MODEL_ACL_FILE="+aclPath, "BODY_DIR="+dir, "MAX_ATTEMPTS=3", "INITIAL_BACKOFF_MS=0", "MAX_BACKOFF_MS=0", "RETRY_429_ENABLED=false", "METRICS_ENABLED=false")
+	stdout, err := os.Create(filepath.Join(dir, "stdout.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stdout.Close() })
+	cmd.Stdout = stdout
 	f.logPath = filepath.Join(dir, "stderr.log")
 	stderr, err := os.Create(f.logPath)
 	if err != nil {
@@ -78,16 +100,21 @@ func start(t *testing.T, serve http.HandlerFunc) *fixture {
 			t.Error("unsafe stderr or data race", s)
 		}
 	})
-	ch := make(chan string, 1)
-	go func() { line, _ := bufio.NewReader(stdout).ReadString('\n'); ch <- strings.TrimSpace(line) }()
-	select {
-	case line := <-ch:
-		if !strings.HasPrefix(line, "http://127.0.0.1:") {
-			t.Fatalf("startup %q", line)
+	f.url = "http://" + address
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		res, err := (&http.Client{Timeout: time.Second}).Get(f.url + "/healthz")
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == 200 {
+				break
+			}
 		}
-		f.url = line
-	case <-time.After(10 * time.Second):
-		t.Fatal("startup timeout")
+		if time.Now().After(deadline) {
+			log, _ := os.ReadFile(f.logPath)
+			t.Fatalf("guard startup timeout: %s", log)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	return f
 }
@@ -128,7 +155,7 @@ func TestProviderRoundTrip(t *testing.T) {
 		{"chat", "/v1/chat/completions", "Authorization", "Bearer client-a-test", `"messages":[{"role":"user","content":"TEXT"}]`, `{"choices":[{"message":{"role":"assistant","content":"WIRE"}}]}`},
 		{"responses", "/v1/responses", "Authorization", "Bearer client-a-test", `"input":"TEXT"`, `{"output":[{"type":"message","content":[{"type":"output_text","text":"WIRE"}]}]}`},
 		{"messages", "/v1/messages", "x-api-key", "client-a-test", `"messages":[{"role":"user","content":"TEXT"}],"max_tokens":20`, `{"content":[{"type":"text","text":"WIRE"}]}`},
-		{"gemini", "/v1beta/models/alias:generateContent?key=client-a-test", "", "", `"contents":[{"role":"user","parts":[{"text":"TEXT"}]}]`, `{"candidates":[{"content":{"parts":[{"text":"WIRE"}]}}]}`},
+		{"gemini", "/v1beta/models/alias:generateContent", "x-goog-api-key", "client-a-test", `"contents":[{"role":"user","parts":[{"text":"TEXT"}]}]`, `{"candidates":[{"content":{"parts":[{"text":"WIRE"}]}}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var previous string
@@ -148,20 +175,20 @@ func TestProviderRoundTrip(t *testing.T) {
 				}
 				switch tc.name {
 				case "gemini":
-					if r.URL.Path != "/up/v1beta/models/actual:generateContent" || r.Header.Get("x-goog-api-key") != "vendor-test-key" {
+					if r.URL.Path != "/up/v1beta/models/alias:generateContent" || r.Header.Get("x-goog-api-key") != "client-a-test" {
 						t.Error("wrong Gemini upstream")
 					}
 				case "messages":
-					if r.Header.Get("x-api-key") != "vendor-test-key" {
+					if r.Header.Get("x-api-key") != "client-a-test" {
 						t.Error("wrong Anthropic key")
 					}
 				default:
-					if r.Header.Get("Authorization") != "Bearer vendor-test-key" {
+					if r.Header.Get("Authorization") != "Bearer client-a-test" {
 						t.Error("wrong OpenAI key")
 					}
 				}
 				if tc.name != "gemini" {
-					check(t, s, `"model":"actual"`)
+					check(t, s, `"model":"alias"`)
 				}
 				tags := tokenPattern.FindAllString(s, -1)
 				if len(tags) < 4 {

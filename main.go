@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/k0ngk0ng/cpa-guard/internal/mask"
 )
 
 const (
@@ -43,13 +45,8 @@ const (
 	defaultServerIdleTimeout = 2 * time.Minute
 )
 
-// version is replaced by the release workflow. Keeping a value in the source
-// makes local builds and diagnostics explicit.
 var version = "dev"
 
-// Config contains all runtime controls. Durations are configured in
-// milliseconds so the same values can be used from a Kubernetes ConfigMap or
-// a systemd EnvironmentFile.
 type Config struct {
 	ListenAddr             string
 	Upstream               *url.URL
@@ -71,9 +68,10 @@ type Config struct {
 	StreamRetryBufferBytes int
 	Retry429Enabled        bool
 	RetryStatuses          map[int]struct{}
+	Mask                   *mask.Service
 	ModelACL               modelACL
 	ModelRules             modelRules
-	RetryKeys              map[string]bool // nil allows all; an empty map disables retries
+	RetryKeys              map[string]bool
 }
 
 func loadConfig() (Config, error) {
@@ -171,7 +169,13 @@ func loadConfig() (Config, error) {
 		listenAddr = "0.0.0.0:" + appPort
 	}
 
+	maskService, err := loadMaskConfig()
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
+		Mask:                   maskService,
 		ListenAddr:             listenAddr,
 		Upstream:               upstream,
 		MaxAttempts:            maxAttempts,
@@ -353,7 +357,7 @@ func cloneRequestHeaders(src http.Header) http.Header {
 		}
 		dst[key] = append([]string(nil), values...)
 	}
-	// RFC 7230 allows Connection to nominate additional hop-by-hop headers.
+
 	for _, value := range src.Values("Connection") {
 		for _, token := range strings.Split(value, ",") {
 			dst.Del(strings.TrimSpace(token))
@@ -449,7 +453,6 @@ func (p *Proxy) doAttempt(incoming *http.Request, body *spooledBody, attempt int
 		upstreamRequest.ContentLength = 0
 	}
 	if incoming.Host != "" {
-		// Preserve the Host that CPA currently receives from ingress-nginx.
 		upstreamRequest.Host = incoming.Host
 	}
 
@@ -576,10 +579,13 @@ func (f flushWriter) Write(data []byte) (int, error) {
 	return n, err
 }
 
-func forwardResponse(w http.ResponseWriter, response *http.Response, attempts int) (int, error) {
+func forwardResponse(w http.ResponseWriter, response *http.Response, attempts int, exchange *mask.Exchange) (int, error) {
 	defer response.Body.Close()
 	responseHeaders(w.Header(), response.Header)
 	w.Header().Set("X-Cpa-Guard-Attempts", strconv.Itoa(attempts))
+	if exchange != nil {
+		return exchange.Forward(w, response)
+	}
 	status := response.StatusCode
 	w.WriteHeader(status)
 	_, err := io.Copy(flushWriter{w: w}, response.Body)
@@ -654,8 +660,6 @@ func newProxy(cfg Config) *Proxy {
 		maxSockets = 256
 	}
 	transport := &http.Transport{
-		// The upstream is fixed by configuration. Do not accidentally route
-		// CPA traffic through a process-wide HTTP proxy inherited from the pod.
 		Proxy:                 nil,
 		DialContext:           (&net.Dialer{Timeout: cfg.ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     true,
@@ -724,6 +728,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p.cfg.Mask != nil && r.URL.Path == "/admin/masking" {
+		p.cfg.Mask.Dashboard(w, r)
+		return
+	}
+
 	p.metrics.requests.Add(1)
 	if r.Body != nil {
 		defer r.Body.Close()
@@ -783,7 +792,19 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	status, attempts, outcome := p.forwardWithRetries(w, r, body)
+	var exchange *mask.Exchange
+	if p.cfg.Mask != nil {
+		var status int
+		body, exchange, status = p.prepareMask(w, r, body)
+		if status != 0 {
+			p.metrics.recordStatus(status)
+			p.logRequest(requestID, r, status, 0, "mask_rejected", start)
+			return
+		}
+		r = r.Clone(r.Context())
+		r.Header.Set("Accept-Encoding", "identity")
+	}
+	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange)
 	if status > 0 {
 		p.metrics.recordStatus(status)
 	}
@@ -793,7 +814,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.logRequest(requestID, r, status, attempts, outcome, start)
 }
 
-func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody) (int, int, string) {
+func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange) (int, int, string) {
 	deadline := time.Time{}
 	if p.cfg.MaxElapsed > 0 {
 		deadline = time.Now().Add(p.cfg.MaxElapsed)
@@ -848,7 +869,7 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 			streamError = retryableErrorStream(response, p.cfg.StreamRetryBufferBytes)
 		}
 		if !retryable && !streamError {
-			status, copyErr := forwardResponse(w, response, attempt)
+			status, copyErr := forwardResponse(w, response, attempt, exchange)
 			result.release()
 			if copyErr != nil && incoming.Context().Err() != nil {
 				return status, attempt, "client_cancelled"
@@ -862,7 +883,7 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		retryAfter := parseRetryAfter(response.Header.Get("Retry-After"))
 		delay := p.retryDelay(attempt, retryAfter)
 		if !p.canRetry(attempt, maxAttempts, deadline, delay) {
-			status, copyErr := forwardResponse(w, response, attempt)
+			status, copyErr := forwardResponse(w, response, attempt, exchange)
 			result.release()
 			if copyErr != nil && incoming.Context().Err() != nil {
 				return status, attempt, "client_cancelled"
@@ -880,7 +901,6 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		}
 		p.metrics.retries.Add(1)
 		if streamError {
-			// A failed SSE stream need not end promptly. Cancel without draining.
 			result.release()
 			_ = response.Body.Close()
 		} else {
@@ -898,7 +918,7 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 	if incoming.Context().Err() != nil {
 		return 0, attemptsMade, "client_cancelled"
 	}
-	// Deliberately do not expose upstream error details to clients.
+
 	sendJSONError(w, http.StatusServiceUnavailable, "upstream unavailable after retry budget", attemptsMade)
 	return http.StatusServiceUnavailable, attemptsMade, "retry_budget_exhausted"
 }
@@ -914,8 +934,6 @@ func requestLogPath(r *http.Request) string {
 	return path
 }
 
-// Keep the socket peer separate from proxy-provided headers, which may be
-// client-controlled. Preserve all header values for multi-proxy diagnostics.
 func addRequestLogIdentity(entry map[string]any, r *http.Request) {
 	peer := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(peer); err == nil {
@@ -943,9 +961,6 @@ func maskAPIKey(key string) string {
 	return string(chars[:4]) + "****" + string(chars[len(chars)-4:])
 }
 
-// logRequestBodyDebug emits diagnostics for failures that happen before an
-// upstream attempt. It intentionally records request metadata only: request
-// bodies, authorization headers, and query parameters must never be logged.
 func (p *Proxy) logRequestBodyDebug(requestID string, r *http.Request, err error) {
 	if !p.cfg.Debug {
 		return
@@ -996,6 +1011,13 @@ func newRequestID() string {
 }
 
 func main() {
+	if handled, err := runMaskCommand(); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
@@ -1019,8 +1041,7 @@ func main() {
 	}()
 
 	shutdown := make(chan os.Signal, 1)
-	// Signal handling is kept in a small goroutine so active streaming
-	// responses can finish during the normal termination grace period.
+
 	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM)
 	<-shutdown
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

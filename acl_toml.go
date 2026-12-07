@@ -22,7 +22,6 @@ type modelRules map[string]modelRule
 const defaultModelACLFile = "model-acl.toml"
 
 type modelPolicy struct {
-	// Legacy JSON uses a per-key allow list; TOML computes denied models per key.
 	allow modelSet
 	deny  modelSet
 }
@@ -44,15 +43,14 @@ func (p *modelPolicy) permits(model string) bool {
 func loadACLConfig(path string) (modelACL, modelRules, map[string]bool, error) {
 	if path == "" {
 		path = defaultModelACLFile
-		// Only an absent default file disables ACL. A broken symlink,
-		// unreadable file, or malformed policy must still prevent startup.
+
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
 			return nil, nil, nil, nil
 		} else if err != nil {
 			return nil, nil, nil, fmt.Errorf("unable to inspect default model-acl.toml")
 		}
 	}
-	// Preserve JSON loading for existing files, including extensionless paths.
+
 	if !strings.EqualFold(filepath.Ext(path), ".toml") {
 		acl, err := loadModelACL(path)
 		return acl, nil, nil, err
@@ -67,12 +65,11 @@ func loadACLConfig(path string) (modelACL, modelRules, map[string]bool, error) {
 		Retry  *modelRule `toml:"retry"`
 	}
 	metadata, err := toml.NewDecoder(file).Decode(&config)
-	// Parser diagnostics can include secret key values, so never surface them.
+
 	if err != nil || len(metadata.Undecoded()) != 0 {
 		return nil, nil, nil, fmt.Errorf("MODEL_ACL_FILE must be valid TOML with only models/retry tables and allow_keys arrays")
 	}
-	// A retry-only file does not enable model authentication. Preserve the
-	// original empty ACL file behavior when neither section is present.
+
 	if config.Models == nil && config.Retry == nil {
 		config.Models = make(modelRules)
 	}
@@ -133,8 +130,6 @@ func (cfg Config) authenticateACL(r *http.Request) (*modelPolicy, *httpError) {
 	return &modelPolicy{deny: denied}, nil
 }
 
-// Only forward a completely validated list. A malformed or oversized upstream
-// response must never cause the unfiltered list to be sent instead.
 func filterModelList(response *http.Response, policy *modelPolicy, limit int64) error {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {

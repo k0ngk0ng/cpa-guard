@@ -10,8 +10,6 @@ import (
 	"strings"
 )
 
-// Bound speculative buffering, including reasoning and incomplete tool calls. Completed tool
-// input, text output, and unknown events commit the stream.
 const defaultStreamRetryBufferBytes = 1 << 20
 
 type replayStreamBody struct {
@@ -35,7 +33,7 @@ func retryableErrorStream(response *http.Response, limit int) bool {
 	}()
 	var lineBuffer bytes.Buffer
 	var data string
-	// A delta is safe to buffer only after its matching item was seen.
+
 	type pendingItem struct {
 		id, kind  string
 		completed bool
@@ -119,8 +117,7 @@ func retryableErrorStream(response *http.Response, limit int) bool {
 						return false
 					}
 				case "response.output_item.done":
-					// Reasoning completion cannot execute a tool. Keep it buffered,
-					// but commit all other completed items immediately.
+
 					if event.OutputIndex == nil {
 						return false
 					}
@@ -131,10 +128,9 @@ func retryableErrorStream(response *http.Response, limit int) bool {
 					item.completed = true
 					pending[*event.OutputIndex] = item
 				case "response.metadata", "keepalive":
-					// Diagnostic metadata and heartbeats carry no executable tool input.
+
 				default:
-					// This includes input/arguments.done: once
-					// a complete call can reach the client, never replay it.
+
 					return false
 				}
 			}

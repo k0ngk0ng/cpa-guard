@@ -1,4 +1,4 @@
-package gateway
+package mask
 
 import (
 	"container/list"
@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/k0ngk0ng/cpa-guard/modules/pagor-mask/internal/guard"
+	"github.com/k0ngk0ng/cpa-guard/internal/mask/guard"
 )
 
 type Rule struct {

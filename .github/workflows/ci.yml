@@ -9,9 +9,6 @@ permissions:
   contents: read
 
 jobs:
-  mask:
-    uses: ./.github/workflows/mask.yml
-
   test:
     runs-on: ubuntu-latest
     steps:
@@ -24,16 +21,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check formatting
-        shell: bash
-        run: |
-          test -z "$(gofmt -l .)"
-
       - name: Check installer syntax
         run: bash -n scripts/cpa-guard-install
 
-      - name: Vet
-        run: go vet ./...
+      - name: Lint and test guard with built-in masking
+        run: make lint test
 
-      - name: Test
-        run: go test -race ./...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-tests
+          path: artifacts/

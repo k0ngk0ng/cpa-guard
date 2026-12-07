@@ -200,8 +200,6 @@ allow_keys = []
 		t.Fatalf("empty allow_keys status=%d calls=%d, want 403 and no upstream call", status, calls.Load())
 	}
 
-	// The guard has no rule for this model. The request must reach the
-	// upstream, which remains responsible for deciding whether the key is valid.
 	status, _, _ = doTOMLACLRequest(t, proxy, http.MethodPost, "/v1/chat/completions", "invalid-key", `{"model":"unconfigured-model"}`)
 	if status != http.StatusUnauthorized || calls.Load() != 3 {
 		t.Fatalf("unconfigured model status=%d calls=%d, want upstream 401 and three calls", status, calls.Load())

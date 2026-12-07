@@ -1,8 +1,0 @@
-.work/
-bin/
-config.local.json
-.env
-artifacts/*.jsonl
-models/
-artifacts/masking-preview.html
-*.log

@@ -1,0 +1,26 @@
+{
+  "mask_key_env": "PAGOR_MASK_SEED",
+  "clients": {
+    "example-customer": "CPA_API_KEY"
+  },
+  "policy": {
+    "words": [
+      "夜莺计划"
+    ],
+    "ignore_case": false,
+    "whole_words": false,
+    "rules": [
+      {
+        "kind": "EMPLOYEE",
+        "pattern": "EMP-[0-9]{6}"
+      },
+      {
+        "kind": "EMBARGO",
+        "pattern": "禁止外发",
+        "action": "block"
+      }
+    ],
+    "allow": [],
+    "allow_attachments": false
+  }
+}

@@ -15,7 +15,6 @@ import (
 type modelSet map[string]bool
 type modelACL map[string]modelSet
 
-// Decode objects without silently accepting duplicate keys or trailing JSON.
 func uniqueObject(reader io.Reader) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(reader)
 	token, err := d.Token()
@@ -101,8 +100,6 @@ func (acl modelACL) authenticate(r *http.Request) (modelSet, *httpError) {
 }
 
 func requestAPIKey(r *http.Request) (string, *httpError) {
-	// Accept one credential source only, so upstream credential precedence cannot
-	// select a different key from the one checked here.
 	key := ""
 	sources := 0
 	for _, name := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key"} {
@@ -120,7 +117,7 @@ func requestAPIKey(r *http.Request) (string, *httpError) {
 			}
 		}
 	}
-	// Query credentials are deliberately unsupported.
+
 	for name := range r.URL.Query() {
 		if strings.EqualFold(name, "key") || strings.EqualFold(name, "api_key") || strings.EqualFold(name, "access_token") {
 			return "", &httpError{401, "query API keys are not supported"}
@@ -137,8 +134,7 @@ func (policy *modelPolicy) authorize(r *http.Request, body *spooledBody) *httpEr
 		return nil
 	}
 	denied := &httpError{403, "model or endpoint is not allowed for this API key"}
-	// Only explicitly understood routes are safe for restricted keys. In
-	// particular, stored responses and WebSocket sessions can omit the model.
+
 	if r.URL.RawQuery != "" || r.URL.RawPath != "" {
 		return denied
 	}
@@ -191,7 +187,6 @@ func (policy *modelPolicy) authorize(r *http.Request, body *spooledBody) *httpEr
 	return nil
 }
 
-// This list describes configured permissions, not upstream availability.
 func (allowed modelSet) writeModels(w http.ResponseWriter) {
 	names := make([]string, 0, len(allowed))
 	for name := range allowed {

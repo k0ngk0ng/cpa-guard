@@ -1,6 +1,6 @@
 set -eu
 
-revision=$(bin/pagor-mask -model-revision)
+revision=$(bin/cpa-guard -model-revision)
 stage=$(mktemp -d "$TMPDIR/model.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 dest="$PWD/.work/model-packages/$revision"

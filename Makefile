@@ -1,0 +1,34 @@
+SHELL := /bin/sh
+export GOCACHE := $(CURDIR)/.work/gocache
+export GOPATH := $(CURDIR)/.work/gopath
+export GOMODCACHE := $(CURDIR)/.work/modcache
+export TMPDIR := $(CURDIR)/.work/tmp
+export XDG_CONFIG_HOME := $(CURDIR)/.work/xdg
+export GOTELEMETRY := off
+export GOENV := off
+export GOWORK := off
+export GOTOOLCHAIN := local
+export GOFLAGS := -mod=readonly
+
+.PHONY: prepare build lint test test-e2e model test-model package-model
+prepare:
+	mkdir -p "$(TMPDIR)" "$(GOCACHE)" "$(GOPATH)" "$(GOMODCACHE)" "$(XDG_CONFIG_HOME)" artifacts bin
+build: prepare
+	CGO_ENABLED=0 go build -trimpath -o bin/cpa-guard .
+lint: prepare
+	go run ./internal/lint
+	go vet ./...
+test: prepare
+	go build -race -o bin/cpa-guard-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -json ./... > artifacts/tests.jsonl || { cat artifacts/tests.jsonl; exit 1; }
+test-e2e: prepare
+	go build -race -o bin/cpa-guard-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -json ./e2e > artifacts/e2e.jsonl || { cat artifacts/e2e.jsonl; exit 1; }
+
+MODEL_DIR ?= $(CURDIR)/models/astrlink-guard
+model: build
+	bin/cpa-guard -install-model "$(MODEL_DIR)"
+test-model: build
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard" PAGOR_MASK_TEST_MODEL="$(abspath $(MODEL_DIR))" go test -count=1 -run '^TestAstrLink' -json ./e2e > artifacts/model-e2e.jsonl || { cat artifacts/model-e2e.jsonl; exit 1; }
+package-model: model
+	sh scripts/package-model.sh "$(abspath $(MODEL_DIR))"

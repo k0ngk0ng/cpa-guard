@@ -1,4 +1,4 @@
-package gateway
+package mask
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/k0ngk0ng/cpa-guard/modules/pagor-mask/internal/guard"
+	"github.com/k0ngk0ng/cpa-guard/internal/mask/guard"
 )
 
 var invalidBody = errors.New("invalid JSON payload")

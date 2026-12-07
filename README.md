@@ -6,7 +6,7 @@
 Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 ```
 
-For local text masking, point the client at Pagor Mask on port 8318. Mask redacts the request before forwarding it to cpa-guard on port 8217 and restores placeholders in the response. Each configured provider uses its own upstream credential. CPA evaluates its model ACL against that credential. Clients sharing an upstream credential share its CPA permissions. The standard release includes separate Linux binaries for Mask, and the optional offline model has its own download. [Pagor Mask setup](modules/pagor-mask/README.md)
+Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Enable it with `MASK_CONFIG_FILE`; the standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
 
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
@@ -22,6 +22,7 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | --- | ---: | --- |
 | `APP_PORT` | `8217` | Listening port when `LISTEN_ADDR` is unset |
 | `UPSTREAM_URL` | `http://127.0.0.1:8317` | Existing CPA endpoint |
+| `MASK_CONFIG_FILE` | unset | Enable in-process text masking with a JSON configuration file |
 | `MODEL_ACL_FILE` | `model-acl.toml` | ACL file in the working directory; optional path override (legacy JSON also supported) |
 | `MAX_ATTEMPTS` | `100` | Total attempts, capped at 500 |
 | `MAX_ELAPSED_MS` | `3300000` in the example | Overall retry budget |
@@ -150,9 +151,9 @@ configured, is checked first and can reject a request before any attempt.
 ## Build and test
 
 ```bash
-go test ./...
-go vet ./...
-go build -trimpath -o cpa-guard .
+make lint
+make test
+make build
 ```
 
 The release workflow publishes architecture-specific archives:
@@ -162,7 +163,7 @@ cpa-guard_<version>_linux_amd64.tar.gz
 cpa-guard_<version>_linux_aarch64.tar.gz
 ```
 
-Each archive contains the `cpa-guard` binary, `.env.example`, and the installer script.
+Each archive contains the `cpa-guard` binary with built-in masking, `.env.example`, `mask.example.json`, the installer script, masking documentation, and third-party notices and licenses.
 
 The included GitHub Actions run formatting/vet/race tests on pull requests and
 publish both Linux archives when a `v*` tag is pushed. The release assets are

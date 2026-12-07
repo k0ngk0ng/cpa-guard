@@ -1,8 +1,7 @@
-package gateway
+package mask
 
 import (
 	"crypto/sha256"
-	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -12,9 +11,8 @@ import (
 
 type Service struct {
 	path       string
-	listen     string
 	mu         sync.Mutex
-	active     *Gateway
+	active     *processor
 	checked    [32]byte
 	unreadable bool
 }
@@ -28,23 +26,23 @@ func configBytes(path string) ([]byte, error) {
 	return bounded(f, 1<<20)
 }
 
-func Load(path string) (*Service, string, error) {
+func Load(path string) (*Service, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	raw, err := configBytes(path)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	g, addr, err := buildConfig(raw, filepath.Dir(path), nil)
+	g, err := buildConfig(raw, filepath.Dir(path), nil)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return &Service{path: path, listen: addr, active: g, checked: sha256.Sum256(raw)}, addr, nil
+	return &Service{path: path, active: g, checked: sha256.Sum256(raw)}, nil
 }
 
-func (s *Service) current() *Gateway {
+func (s *Service) current() *processor {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	raw, err := configBytes(s.path)
@@ -60,11 +58,8 @@ func (s *Service) current() *Gateway {
 	if sum == s.checked {
 		return s.active
 	}
-	next, addr, err := buildConfig(raw, filepath.Dir(s.path), s.active)
+	next, err := buildConfig(raw, filepath.Dir(s.path), s.active)
 	s.checked = sum
-	if err == nil && addr != s.listen {
-		err = errors.New("changing listen requires a restart")
-	}
 	if err != nil {
 		log.Printf("configuration update rejected: %v", err)
 		return s.active
@@ -74,4 +69,4 @@ func (s *Service) current() *Gateway {
 	return next
 }
 
-func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.current().ServeHTTP(w, r) }
+func (s *Service) Dashboard(w http.ResponseWriter, r *http.Request) { s.current().dashboard(w, r) }
