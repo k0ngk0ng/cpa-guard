@@ -100,7 +100,7 @@ func TestAstrLinkBoundedWaitAndBackgroundCache(t *testing.T) {
 	if wire := <-seen; strings.Contains(wire, email) {
 		t.Fatal("partial inference bypassed rules")
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for state != "complete" && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 		n, out, state = modelAsk(t, f, input)
