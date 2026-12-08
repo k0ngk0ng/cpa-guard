@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -62,7 +64,7 @@ func spoolMaskBody(r *http.Request, cfg Config) (*spooledBody, error) {
 	return &spooledBody{data: data, size: int64(len(data))}, nil
 }
 
-func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spooledBody) (*spooledBody, *mask.Exchange, int) {
+func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spooledBody, selected *mask.Request) (*spooledBody, *mask.Exchange, int) {
 	request := r.Clone(r.Context())
 	request.Body = http.NoBody
 	if body != nil {
@@ -77,7 +79,7 @@ func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spoole
 			request.Body = file
 		}
 	}
-	data, exchange, status := p.cfg.Mask.Prepare(w, request, p.cfg.MaxBodyBytes)
+	data, exchange, status := selected.Prepare(w, request, p.cfg.MaxBodyBytes)
 	if status != 0 || r.Method != http.MethodPost {
 		return body, exchange, status
 	}
@@ -88,11 +90,53 @@ func runMaskCommand() (bool, error) {
 	flags := flag.NewFlagSet("cpa-guard", flag.ContinueOnError)
 	install := flags.String("install-model", "", "install verified AstrLink Guard files in this directory")
 	revision := flags.Bool("model-revision", false, "print the compatible AstrLink Guard revision")
+	check := flags.Bool("check-config", false, "validate configuration without starting the service")
+	health := flags.Bool("health-url", false, "print the configured local health check URL")
+	migrate := flags.String("migrate-config", "", "merge legacy process settings and files into a new config.toml")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		return true, err
 	}
-	if flags.NArg() != 0 || *revision && *install != "" {
+	commands := 0
+	for _, selected := range []bool{*revision, *install != "", *check, *health, *migrate != ""} {
+		if selected {
+			commands++
+		}
+	}
+	if flags.NArg() != 0 || commands > 1 {
 		return true, fmt.Errorf("invalid command arguments")
+	}
+	if *health {
+		cfg, err := loadConfig()
+		if err != nil {
+			return true, err
+		}
+		host, port, err := net.SplitHostPort(cfg.ListenAddr)
+		if err != nil {
+			return true, fmt.Errorf("invalid configured listen address")
+		}
+		switch host {
+		case "", "0.0.0.0":
+			host = "127.0.0.1"
+		case "::":
+			host = "::1"
+		}
+		address := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/healthz"}
+		fmt.Println(address.String())
+		return true, nil
+	}
+	if *check {
+		if _, err := loadConfig(); err != nil {
+			return true, err
+		}
+		fmt.Println("configuration valid")
+		return true, nil
+	}
+	if *migrate != "" {
+		if err := migrateConfig(*migrate); err != nil {
+			return true, err
+		}
+		fmt.Println("configuration migrated")
+		return true, nil
 	}
 	if *revision {
 		fmt.Println(guard.Revision)

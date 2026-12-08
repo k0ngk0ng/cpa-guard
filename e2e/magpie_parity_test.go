@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 type magpieCase struct {
@@ -50,6 +52,18 @@ func canonicalParity(t *testing.T, data []byte, tokens bool) string {
 
 func TestMagpieReferenceParity(t *testing.T) { runMagpieCorpus(t, "testdata/magpie-parity.json", "") }
 
+func TestUnifiedMagpieReferenceParity(t *testing.T) {
+	runMagpieCases(t, "testdata/magpie-parity.json", "", true)
+}
+
+func TestAstrLinkUnifiedMagpieModelParity(t *testing.T) {
+	directory := os.Getenv("PAGOR_MASK_TEST_MODEL")
+	if directory == "" {
+		t.Skip("make test-model supplies the pinned weights")
+	}
+	runMagpieCases(t, "testdata/magpie-model-parity.json", directory, true)
+}
+
 func TestAstrLinkMagpieModelParity(t *testing.T) {
 	directory := os.Getenv("PAGOR_MASK_TEST_MODEL")
 	if directory == "" {
@@ -59,6 +73,11 @@ func TestAstrLinkMagpieModelParity(t *testing.T) {
 }
 
 func runMagpieCorpus(t *testing.T, path, modelDirectory string) {
+	t.Helper()
+	runMagpieCases(t, path, modelDirectory, false)
+}
+
+func runMagpieCases(t *testing.T, path, modelDirectory string, unified bool) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -80,20 +99,47 @@ func runMagpieCorpus(t *testing.T, path, modelDirectory string) {
 	}
 	cacheDirectory := t.TempDir()
 	seen := make(chan []byte, 1)
-	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+	serve := func(w http.ResponseWriter, r *http.Request) {
 		wire := []byte(received(r))
 		seen <- wire
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(wire)
-	})
+	}
+	var f *fixture
+	if unified {
+		f = startUnified(t, strings.Replace(unifiedMask, `["mask-selected-key"]`, `["*"]`, 1), serve)
+	} else {
+		f = start(t, serve)
+	}
 	for i, c := range corpus.Cases {
 		t.Run(c.ID, func(t *testing.T) {
-			settings := settingsOf(t, f)
+			settings := map[string]any{}
+			if !unified {
+				settings = settingsOf(t, f)
+			}
 			settings["policy"] = c.Policy
 			if modelDirectory != "" {
 				settings["local_model"] = map[string]any{"directory": modelDirectory, "mode": "strict", "min_score": 0.8, "cache_directory": cacheDirectory}
 			}
-			saveSettings(t, f, settings)
+			if unified {
+				raw, err := os.ReadFile(f.configPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var document map[string]any
+				if _, err := toml.Decode(string(raw), &document); err != nil {
+					t.Fatal(err)
+				}
+				settings["enabled"], settings["seed"], settings["allow_keys"] = true, "unified-seed-with-at-least-thirty-two-bytes", []string{"*"}
+				document["mask"] = settings
+				var encoded bytes.Buffer
+				if err := toml.NewEncoder(&encoded).Encode(document); err != nil {
+					t.Fatal(err)
+				}
+				writeUnified(t, f, encoded.String())
+			} else {
+				saveSettings(t, f, settings)
+			}
 			key := fmt.Sprintf("parity-key-%d", i)
 			if c.Group != "" {
 				key = c.Group

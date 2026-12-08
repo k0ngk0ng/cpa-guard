@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	mathrand "math/rand"
 	"net"
 	"net/http"
@@ -74,12 +75,10 @@ type Config struct {
 	RetryKeys              map[string]bool
 }
 
-func loadConfig() (Config, error) {
-	acl, rules, retryKeys, err := loadACLConfig(strings.TrimSpace(os.Getenv("MODEL_ACL_FILE")))
-	if err != nil {
-		return Config{}, err
-	}
-	upstreamText := envString("UPSTREAM_URL", defaultUpstreamURL)
+type configValues func(string) string
+
+func loadProxyConfig(values configValues) (Config, error) {
+	upstreamText := values.stringValue("UPSTREAM_URL", defaultUpstreamURL)
 	upstream, err := url.Parse(upstreamText)
 	if err != nil || upstream.Scheme == "" || upstream.Host == "" {
 		return Config{}, fmt.Errorf("invalid UPSTREAM_URL")
@@ -88,67 +87,67 @@ func loadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("UPSTREAM_URL must use http or https")
 	}
 
-	maxAttempts, err := envInt("MAX_ATTEMPTS", defaultMaxAttempts, 1, maxAllowedAttempts)
+	maxAttempts, err := values.intValue("MAX_ATTEMPTS", defaultMaxAttempts, 1, maxAllowedAttempts)
 	if err != nil {
 		return Config{}, err
 	}
-	maxElapsed, err := envDurationMS("MAX_ELAPSED_MS", defaultMaxElapsed)
+	maxElapsed, err := values.durationMS("MAX_ELAPSED_MS", defaultMaxElapsed)
 	if err != nil {
 		return Config{}, err
 	}
-	maxBody, err := envInt64("MAX_BODY_BYTES", defaultMaxBodyBytes, 1, 1<<31)
+	maxBody, err := values.int64Value("MAX_BODY_BYTES", defaultMaxBodyBytes, 1, 1<<31)
 	if err != nil {
 		return Config{}, err
 	}
-	memoryBody, err := envInt64("MEMORY_BODY_BYTES", defaultMemoryBodyBytes, 0, 1<<31)
+	memoryBody, err := values.int64Value("MEMORY_BODY_BYTES", defaultMemoryBodyBytes, 0, 1<<31)
 	if err != nil {
 		return Config{}, err
 	}
 	if memoryBody > maxBody {
 		memoryBody = maxBody
 	}
-	streamRetryBuffer, err := envInt("STREAM_RETRY_BUFFER_BYTES", defaultStreamRetryBufferBytes, 1, 64<<20)
+	streamRetryBuffer, err := values.intValue("STREAM_RETRY_BUFFER_BYTES", defaultStreamRetryBufferBytes, 1, 64<<20)
 	if err != nil {
 		return Config{}, err
 	}
-	initialBackoff, err := envDurationMS("INITIAL_BACKOFF_MS", defaultInitialBackoff)
+	initialBackoff, err := values.durationMS("INITIAL_BACKOFF_MS", defaultInitialBackoff)
 	if err != nil {
 		return Config{}, err
 	}
-	maxBackoff, err := envDurationMS("MAX_BACKOFF_MS", defaultMaxBackoff)
+	maxBackoff, err := values.durationMS("MAX_BACKOFF_MS", defaultMaxBackoff)
 	if err != nil {
 		return Config{}, err
 	}
 	if maxBackoff < initialBackoff {
 		return Config{}, fmt.Errorf("MAX_BACKOFF_MS must be >= INITIAL_BACKOFF_MS")
 	}
-	jitter, err := envFloat("BACKOFF_JITTER", defaultBackoffJitter, 0, 1)
+	jitter, err := values.floatValue("BACKOFF_JITTER", defaultBackoffJitter, 0, 1)
 	if err != nil {
 		return Config{}, err
 	}
-	retryAfterCap, err := envDurationMS("RETRY_AFTER_CAP_MS", defaultRetryAfterCap)
+	retryAfterCap, err := values.durationMS("RETRY_AFTER_CAP_MS", defaultRetryAfterCap)
 	if err != nil {
 		return Config{}, err
 	}
-	drainBytes, err := envInt64("MAX_RESPONSE_DRAIN_BYTES", defaultDrainBytes, 0, 1<<31)
+	drainBytes, err := values.int64Value("MAX_RESPONSE_DRAIN_BYTES", defaultDrainBytes, 0, 1<<31)
 	if err != nil {
 		return Config{}, err
 	}
-	maxInflight, err := envInt("MAX_INFLIGHT", defaultMaxInflight, 0, 100000)
+	maxInflight, err := values.intValue("MAX_INFLIGHT", defaultMaxInflight, 0, 100000)
 	if err != nil {
 		return Config{}, err
 	}
-	connectTimeout, err := envDurationMS("CONNECT_TIMEOUT_MS", defaultConnectTimeout)
+	connectTimeout, err := values.durationMS("CONNECT_TIMEOUT_MS", defaultConnectTimeout)
 	if err != nil {
 		return Config{}, err
 	}
-	headerTimeout, err := envDurationMS("UPSTREAM_HEADER_TIMEOUT_MS", 0)
+	headerTimeout, err := values.durationMS("UPSTREAM_HEADER_TIMEOUT_MS", 0)
 	if err != nil {
 		return Config{}, err
 	}
 
 	statuses := map[int]struct{}{502: {}, 503: {}, 504: {}}
-	if raw := strings.TrimSpace(os.Getenv("RETRY_STATUSES")); raw != "" {
+	if raw := strings.TrimSpace(values("RETRY_STATUSES")); raw != "" {
 		statuses = make(map[int]struct{})
 		for _, item := range strings.Split(raw, ",") {
 			status, parseErr := strconv.Atoi(strings.TrimSpace(item))
@@ -159,9 +158,9 @@ func loadConfig() (Config, error) {
 		}
 	}
 
-	listenAddr := strings.TrimSpace(os.Getenv("LISTEN_ADDR"))
+	listenAddr := strings.TrimSpace(values("LISTEN_ADDR"))
 	if listenAddr == "" {
-		appPort := envString("APP_PORT", defaultAppPort)
+		appPort := values.stringValue("APP_PORT", defaultAppPort)
 		parsedPort, portErr := strconv.Atoi(appPort)
 		if portErr != nil || parsedPort < 1 || parsedPort > 65535 {
 			return Config{}, fmt.Errorf("APP_PORT must be an integer between 1 and 65535")
@@ -169,13 +168,7 @@ func loadConfig() (Config, error) {
 		listenAddr = "0.0.0.0:" + appPort
 	}
 
-	maskService, err := loadMaskConfig()
-	if err != nil {
-		return Config{}, err
-	}
-
 	return Config{
-		Mask:                   maskService,
 		ListenAddr:             listenAddr,
 		Upstream:               upstream,
 		MaxAttempts:            maxAttempts,
@@ -190,27 +183,24 @@ func loadConfig() (Config, error) {
 		MaxInflight:            maxInflight,
 		ConnectTimeout:         connectTimeout,
 		HeaderTimeout:          headerTimeout,
-		MetricsEnabled:         envBool("METRICS_ENABLED", false),
-		BodyDir:                envString("BODY_DIR", os.TempDir()),
-		Debug:                  envBool("DEBUG", false),
+		MetricsEnabled:         values.boolValue("METRICS_ENABLED", false),
+		BodyDir:                values.stringValue("BODY_DIR", os.TempDir()),
+		Debug:                  values.boolValue("DEBUG", false),
 		StreamRetryBufferBytes: streamRetryBuffer,
-		Retry429Enabled:        envBool("RETRY_429_ENABLED", true),
+		Retry429Enabled:        values.boolValue("RETRY_429_ENABLED", true),
 		RetryStatuses:          statuses,
-		ModelACL:               acl,
-		ModelRules:             rules,
-		RetryKeys:              retryKeys,
 	}, nil
 }
 
-func envString(name, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+func (values configValues) stringValue(name, fallback string) string {
+	if value := strings.TrimSpace(values(name)); value != "" {
 		return value
 	}
 	return fallback
 }
 
-func envInt(name string, fallback, min, max int) (int, error) {
-	value := strings.TrimSpace(os.Getenv(name))
+func (values configValues) intValue(name string, fallback, min, max int) (int, error) {
+	value := strings.TrimSpace(values(name))
 	if value == "" {
 		return fallback, nil
 	}
@@ -221,8 +211,8 @@ func envInt(name string, fallback, min, max int) (int, error) {
 	return parsed, nil
 }
 
-func envInt64(name string, fallback, min, max int64) (int64, error) {
-	value := strings.TrimSpace(os.Getenv(name))
+func (values configValues) int64Value(name string, fallback, min, max int64) (int64, error) {
+	value := strings.TrimSpace(values(name))
 	if value == "" {
 		return fallback, nil
 	}
@@ -233,32 +223,32 @@ func envInt64(name string, fallback, min, max int64) (int64, error) {
 	return parsed, nil
 }
 
-func envDurationMS(name string, fallback time.Duration) (time.Duration, error) {
-	value := strings.TrimSpace(os.Getenv(name))
+func (values configValues) durationMS(name string, fallback time.Duration) (time.Duration, error) {
+	value := strings.TrimSpace(values(name))
 	if value == "" {
 		return fallback, nil
 	}
 	parsed, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || parsed < 0 {
+	if err != nil || parsed < 0 || parsed > math.MaxInt64/int64(time.Millisecond) {
 		return 0, fmt.Errorf("%s must be a non-negative integer in milliseconds", name)
 	}
 	return time.Duration(parsed) * time.Millisecond, nil
 }
 
-func envFloat(name string, fallback, min, max float64) (float64, error) {
-	value := strings.TrimSpace(os.Getenv(name))
+func (values configValues) floatValue(name string, fallback, min, max float64) (float64, error) {
+	value := strings.TrimSpace(values(name))
 	if value == "" {
 		return fallback, nil
 	}
 	parsed, err := strconv.ParseFloat(value, 64)
-	if err != nil || parsed < min || parsed > max {
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < min || parsed > max {
 		return 0, fmt.Errorf("%s must be a number between %g and %g", name, min, max)
 	}
 	return parsed, nil
 }
 
-func envBool(name string, fallback bool) bool {
-	value := strings.TrimSpace(os.Getenv(name))
+func (values configValues) boolValue(name string, fallback bool) bool {
+	value := strings.TrimSpace(values(name))
 	if value == "" {
 		return fallback
 	}
@@ -747,6 +737,17 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.logRequest(requestID, r, aclErr.Status, 0, "acl_rejected", start)
 		return
 	}
+	var selectedMask *mask.Request
+	if p.cfg.Mask != nil {
+		key, keyErr := requestAPIKey(r)
+		if keyErr != nil {
+			sendJSONError(w, keyErr.Status, keyErr.Message, 0)
+			p.metrics.recordStatus(keyErr.Status)
+			p.logRequest(requestID, r, keyErr.Status, 0, "mask_rejected", start)
+			return
+		}
+		selectedMask = p.cfg.Mask.ForKey(key)
+	}
 	if !p.acquire() {
 		sendJSONError(w, http.StatusServiceUnavailable, "retry capacity is currently full", 0)
 		p.logRequest(requestID, r, http.StatusServiceUnavailable, 0, "capacity_full", start)
@@ -756,7 +757,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var body *spooledBody
 	var err error
-	if p.cfg.Mask != nil {
+	if selectedMask != nil {
 		body, err = spoolMaskBody(r, p.cfg)
 	} else {
 		body, err = spoolBody(r, p.cfg)
@@ -799,9 +800,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var exchange *mask.Exchange
-	if p.cfg.Mask != nil {
+	if selectedMask != nil {
 		var status int
-		body, exchange, status = p.prepareMask(w, r, body)
+		body, exchange, status = p.prepareMask(w, r, body, selectedMask)
 		if status != 0 {
 			p.metrics.recordStatus(status)
 			p.logRequest(requestID, r, status, 0, "mask_rejected", start)

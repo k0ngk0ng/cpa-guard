@@ -27,6 +27,9 @@ jobs:
       - name: Lint and test guard with built-in masking
         run: make lint test
 
+      - name: Validate unified configuration example
+        run: CONFIG_FILE=config.example.toml bin/cpa-guard-test -check-config
+
       - name: Install pinned masking model
         run: make model
 
@@ -74,11 +77,11 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH="${GOARCH}" \
             go build -trimpath -ldflags "-s -w -X main.version=${version}" \
             -o "dist/${archive}/cpa-guard" .
-          cp .env.example mask.example.json NOTICE.md scripts/cpa-guard-install "dist/${archive}/"
+          cp config.example.toml .env.example mask.example.json NOTICE.md scripts/cpa-guard-install "dist/${archive}/"
           cp -R docs examples licenses "dist/${archive}/"
           chmod 755 "dist/${archive}/cpa-guard-install"
           tar -czf "dist/${archive}.tar.gz" -C "dist/${archive}" .
-          sha256sum "dist/${archive}.tar.gz" > "dist/${archive}.tar.gz.sha256"
+          (cd dist && sha256sum "${archive}.tar.gz" > "${archive}.tar.gz.sha256")
 
       - name: Upload archive
         uses: actions/upload-artifact@v4
@@ -89,7 +92,7 @@ jobs:
             dist/*.tar.gz.sha256
           if-no-files-found: error
 
-  publish:
+  draft:
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -100,7 +103,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish GitHub release
+      - name: Prepare draft for manual publication
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -110,4 +113,5 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "${GITHUB_REF_NAME}" \
+            --draft \
             --generate-notes

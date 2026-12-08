@@ -15,11 +15,11 @@ import (
 )
 
 type ModelConfig struct {
-	Directory      string   `json:"directory"`
-	MinScore       *float64 `json:"min_score,omitempty"`
-	Mode           string   `json:"mode,omitempty"`
-	WaitMS         *int     `json:"wait_ms,omitempty"`
-	CacheDirectory string   `json:"cache_directory,omitempty"`
+	Directory      string   `json:"directory" toml:"directory"`
+	MinScore       *float64 `json:"min_score,omitempty" toml:"min_score"`
+	Mode           string   `json:"mode,omitempty" toml:"mode"`
+	WaitMS         *int     `json:"wait_ms,omitempty" toml:"wait_ms"`
+	CacheDirectory string   `json:"cache_directory,omitempty" toml:"cache_directory"`
 }
 
 type localModel struct {

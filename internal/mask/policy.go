@@ -11,25 +11,25 @@ import (
 )
 
 type Rule struct {
-	Kind    string `json:"kind"`
-	Pattern string `json:"pattern,omitempty"`
-	Prefix  string `json:"prefix,omitempty"`
-	Regex   string `json:"regex,omitempty"`
-	Action  string `json:"action,omitempty"`
+	Kind    string `json:"kind" toml:"kind"`
+	Pattern string `json:"pattern,omitempty" toml:"pattern"`
+	Prefix  string `json:"prefix,omitempty" toml:"prefix"`
+	Regex   string `json:"regex,omitempty" toml:"regex"`
+	Action  string `json:"action,omitempty" toml:"action"`
 }
 
 type Policy struct {
-	Words            []string          `json:"words"`
-	IgnoreCase       bool              `json:"ignore_case"`
-	WholeWords       bool              `json:"whole_words"`
-	Rules            []Rule            `json:"rules"`
-	Allow            []string          `json:"allow"`
-	AllowAttachments bool              `json:"allow_attachments"`
-	Secrets          *bool             `json:"secrets,omitempty"`
-	Personal         *bool             `json:"personal,omitempty"`
-	Kinds            map[string]bool   `json:"kinds,omitempty"`
-	Actions          map[string]string `json:"actions,omitempty"`
-	Shape            bool              `json:"shape,omitempty"`
+	Words            []string          `json:"words" toml:"words"`
+	IgnoreCase       bool              `json:"ignore_case" toml:"ignore_case"`
+	WholeWords       bool              `json:"whole_words" toml:"whole_words"`
+	Rules            []Rule            `json:"rules" toml:"rules"`
+	Allow            []string          `json:"allow" toml:"allow"`
+	AllowAttachments bool              `json:"allow_attachments" toml:"allow_attachments"`
+	Secrets          *bool             `json:"secrets,omitempty" toml:"secrets"`
+	Personal         *bool             `json:"personal,omitempty" toml:"personal"`
+	Kinds            map[string]bool   `json:"kinds,omitempty" toml:"kinds"`
+	Actions          map[string]string `json:"actions,omitempty" toml:"actions"`
+	Shape            bool              `json:"shape,omitempty" toml:"shape"`
 }
 
 type policy struct {

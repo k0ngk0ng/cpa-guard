@@ -1,0 +1,106 @@
+# 统一配置
+
+从 v0.3.0 开始，cpa-guard 默认读取工作目录中的 `config.toml`。使用安装器时，路径为 `/home/cliproxy/cpa-guard/config.toml`。配置包含原 `.env` 的代理和重试设置、模型 ACL、Mask 策略及种子。
+
+```sh
+cp config.example.toml config.toml
+./cpa-guard -check-config
+```
+
+文件存在时，以它为唯一的业务配置来源，不再读取旧 `mask.json`、`model-acl.toml` 或旧环境变量设置。`CONFIG_FILE` 可覆盖统一文件的路径。默认文件不存在时，继续使用原环境变量、JSON Mask 和独立 ACL 配置；显式路径缺失、损坏的符号链接、无效 TOML、未知字段或越界数值会阻止启动。
+
+相对文件路径以 `config.toml` 所在目录为基准。配置包含种子和 API Key，应设置为仅服务账户可读，例如所有者 `cliproxy:cliproxy`、权限 `0640`。
+
+## 配置分组
+
+| 分组 | 内容 |
+| --- | --- |
+| `[guard]` | `app_port`、可选的 `listen_addr`、`upstream_url`、正文与并发上限、连接超时、日志和临时目录 |
+| `[retry]` | 重试次数、等待预算、退避、状态码、429 开关、SSE 缓冲，以及使用重试的 `allow_keys` |
+| `[models."模型名"]` | 与原 TOML ACL 相同的模型访问规则，使用 `allow_keys` |
+| `[legacy_acl]` | 迁移旧 JSON 的按 Key 模型白名单，保留未知 Key 拒绝访问的语义；不能与 `[models]` 同时使用 |
+| `[mask]` | `enabled`、`seed`、`allow_keys`、可选的 `admin_key` |
+| `[mask.policy]` | 关键词、规则、放行值、动作、分类、附件策略，与原 Mask JSON 的同名字段一致 |
+| `[mask.local_model]` | 模型目录、阈值、自动或严格模式、等待预算及缓存目录 |
+
+`[guard]` 和 `[retry]` 中的数值单位及默认值与旧环境变量相同。例如，`MAX_ATTEMPTS` 对应 `retry.max_attempts`，`MAX_BODY_BYTES` 对应 `guard.max_body_bytes`，毫秒字段仍以 `_ms` 结尾。完整字段见 [config.example.toml](../config.example.toml)。
+
+`guard.listen_addr` 优先于 `guard.app_port`。`retry.retry_statuses` 必须是非空的 HTTP 状态码数组。模型规则中的 `allow_keys` 必填，未列出的模型继续允许访问。
+
+## 仅指定 Key 使用 Mask
+
+```toml
+[mask]
+enabled = true
+seed = "替换为自己的至少32字节固定种子"
+allow_keys = ["需要脱敏的CPA密钥"]
+
+[mask.policy]
+words = ["夜莺计划", "内部项目代号"]
+ignore_case = true
+whole_words = false
+
+[mask.local_model]
+directory = "models/astrlink-guard"
+min_score = 0.8
+mode = "auto"
+cache_directory = "models/astrlink-guard/cache"
+```
+
+种子可用 `openssl rand -hex 32` 生成，已有部署应保留原种子。示例中的中文种子仅用于说明，部署时使用自己的随机值。
+
+`mask.allow_keys` 精确、区分大小写地匹配请求中的原始 CPA Key。支持 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key`，多个来源、缺失或查询参数凭据会被拒绝。CPA 继续验证 Key 的有效性。
+
+| Mask Key 列表 | 行为 |
+| --- | --- |
+| `["key-a", "key-b"]` | 只有指定 Key 进入 Mask，其余 Key 使用普通代理流程 |
+| `[]` | 没有 Key 进入 Mask |
+| `["*"]` | 所有 Key 都进入 Mask |
+| 未设置 | 与旧版本一致，所有 Key 都进入 Mask |
+
+Mask 名单只选择是否脱敏，不授予模型访问权或重试权限。模型 ACL 仍可先拒绝请求。未选择的 Key 保留普通代理支持的接口、正文上限和响应格式，不受 Mask 的文本接口和 8 MiB 正文限制。
+
+新模板默认 `enabled = false`、`allow_keys = []`，启用时需要设置种子、目标 Key 和开关。
+
+## 增加关键词与热加载
+
+在现有 `[mask.policy]` 中编辑 `words` 数组，保存文件即可：
+
+```toml
+[mask.policy]
+words = ["夜莺计划", "内部项目代号", "客户全称"]
+ignore_case = true
+whole_words = false
+```
+
+Mask 已在启动时启用的实例，会在新请求中热加载关键词、规则、Key 名单和本地模型设置。修改其他字段也会对整个文件执行校验；无效编辑会保留上一次有效的 Mask 配置。进行中的请求保留开始时的选择和策略，避免在正文接收或流式响应期间改变脱敏行为。
+
+修改监听地址、代理设置、模型 ACL、重试设置或 `mask.enabled` 后，需要重启服务。启动时关闭 Mask 的实例也需要重启才能启用。
+
+如果需要从服务环境读取秘密，可显式设置 `mask.mask_key_env` 或 `mask.admin_key_env`；未填写 `mask.seed` 时必须明确指定种子环境变量名。统一配置模式不会自动加载旧 `.env`，环境变量需由服务部署环境提供。普通单机部署可直接使用文件内的 `seed` 和 `admin_key`。
+
+## 迁移旧部署
+
+迁移命令读取当前进程的旧环境配置和对应的独立 ACL、Mask 文件，将有效设置写入新的 TOML。运行前，需要让命令获得与现有服务相同的业务环境变量，并使用原服务的工作目录。它不会自动执行或加载 `.env`，也不会修改已有的配置文件。
+
+```sh
+./cpa-guard -migrate-config /home/cliproxy/cpa-guard/config.toml
+./cpa-guard -check-config
+```
+
+迁移会读取尚未启用的 `mask.json`，保留已准备的模型设置；种子与管理密码从原环境变量写入文件。原相对目录转换为绝对路径，防止配置位置改变后指向其他目录。新文件权限为 `0600`，目标已存在时拒绝覆盖，输出不包含种子或 Key。原 JSON ACL 会迁移为 `[legacy_acl]`，保留空名单及未知 Key 的拒绝语义。
+
+首次切换前备份旧文件，并确认新文件可由服务账户读取。正在运行的 v0.2.3 仍需要旧文件；准备新文件后，保留旧文件，待发布并安装 v0.3.0 后再切换。新安装器检测到 `config.toml` 时会保留它，并使服务直接读取统一文件；没有统一文件的旧部署继续使用原配置。全新安装则创建 `config.toml`。
+
+## 发布与验证
+
+推送 `v*` tag 后，发布工作流运行规则、真实模型和竞态检查，构建 Linux amd64、arm64 发布包，并创建 GitHub Release 草稿。维护者手动发布草稿后，安装器才可通过公开下载地址升级。
+
+验证配置不会启动监听或发送业务请求：
+
+```sh
+./cpa-guard -check-config
+./cpa-guard -health-url
+```
+
+E2E 覆盖新旧配置优先级、Key 选择、热加载、迁移、空权限名单、模型和重试权限隔离及无效配置处理。统一配置与旧配置分别运行 109 组 Magpie 规则参考和 109 组真实模型参考。结果保存到 `artifacts/tests.jsonl`、`artifacts/model-race.jsonl`。

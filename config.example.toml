@@ -1,0 +1,43 @@
+[guard]
+app_port = 8217
+upstream_url = "http://127.0.0.1:8317"
+max_body_bytes = 134217728
+memory_body_bytes = 2097152
+max_inflight = 256
+connect_timeout_ms = 10000
+upstream_header_timeout_ms = 0
+body_dir = "tmp"
+metrics_enabled = false
+debug = false
+
+[retry]
+max_attempts = 100
+max_elapsed_ms = 3300000
+initial_backoff_ms = 250
+max_backoff_ms = 5000
+backoff_jitter = 0.20
+retry_after_cap_ms = 60000
+max_response_drain_bytes = 1048576
+retry_statuses = [502, 503, 504]
+retry_429_enabled = true
+stream_retry_buffer_bytes = 1048576
+allow_keys = ["*"]
+
+[mask]
+enabled = false
+seed = ""
+allow_keys = []
+
+[mask.policy]
+words = []
+ignore_case = true
+whole_words = false
+rules = []
+allow = []
+allow_attachments = false
+
+[mask.local_model]
+directory = "models/astrlink-guard"
+min_score = 0.8
+mode = "auto"
+cache_directory = "models/astrlink-guard/cache"

@@ -27,6 +27,9 @@ jobs:
       - name: Lint and test guard with built-in masking
         run: make lint test
 
+      - name: Validate unified configuration example
+        run: CONFIG_FILE=config.example.toml bin/cpa-guard-test -check-config
+
       - name: Install pinned masking model
         run: make model
 

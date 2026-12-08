@@ -6,19 +6,25 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	AdminKeyEnv string       `json:"admin_key_env,omitempty"`
-	MaskKeyEnv  string       `json:"mask_key_env,omitempty"`
-	LocalModel  *ModelConfig `json:"local_model,omitempty"`
-	Policy      Policy       `json:"policy"`
+	Seed        string       `json:"seed,omitempty" toml:"seed"`
+	AdminKey    string       `json:"admin_key,omitempty" toml:"admin_key"`
+	AllowKeys   []string     `json:"allow_keys,omitempty" toml:"allow_keys"`
+	AdminKeyEnv string       `json:"admin_key_env,omitempty" toml:"admin_key_env"`
+	MaskKeyEnv  string       `json:"mask_key_env,omitempty" toml:"mask_key_env"`
+	LocalModel  *ModelConfig `json:"local_model,omitempty" toml:"local_model"`
+	Policy      Policy       `json:"policy" toml:"policy"`
 }
 
 type processor struct {
+	allowKeys    map[string]bool
 	audit        *auditTrail
 	adminEnabled bool
 	adminHash    [32]byte
@@ -33,10 +39,17 @@ func buildConfig(raw []byte, dir string, previous *processor) (*processor, error
 	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
 		return nil, errors.New("invalid mask configuration JSON or unknown field")
 	}
+	return buildSettings(c, dir, previous)
+}
+
+func buildSettings(c Config, dir string, previous *processor) (*processor, error) {
 	if c.MaskKeyEnv == "" {
 		c.MaskKeyEnv = "PAGOR_MASK_SEED"
 	}
-	seed := os.Getenv(c.MaskKeyEnv)
+	seed := c.Seed
+	if seed == "" {
+		seed = os.Getenv(c.MaskKeyEnv)
+	}
 	if len(seed) < 32 {
 		return nil, errors.New("mask key must contain at least 32 bytes")
 	}
@@ -45,11 +58,23 @@ func buildConfig(raw []byte, dir string, previous *processor) (*processor, error
 		return nil, e
 	}
 	g := &processor{clients: newVaultRegistry([]byte(seed)), policy: p}
+	if c.AllowKeys != nil {
+		g.allowKeys = make(map[string]bool)
+		for _, key := range c.AllowKeys {
+			if key == "" || strings.ContainsAny(key, " \t\r\n") {
+				return nil, errors.New("invalid mask API key selection")
+			}
+			g.allowKeys[key] = true
+		}
+	}
 	if previous != nil && bytes.Equal(previous.clients.seed, []byte(seed)) {
 		g.clients = previous.clients
 	}
-	if c.AdminKeyEnv != "" {
-		k := os.Getenv(c.AdminKeyEnv)
+	if c.AdminKey != "" || c.AdminKeyEnv != "" {
+		k := c.AdminKey
+		if k == "" {
+			k = os.Getenv(c.AdminKeyEnv)
+		}
 		if k == "" {
 			return nil, errors.New("missing dashboard credential")
 		}
@@ -72,7 +97,7 @@ func buildConfig(raw []byte, dir string, previous *processor) (*processor, error
 		if mc.MinScore != nil {
 			p.threshold = *mc.MinScore
 		}
-		if p.threshold < 0.5 || p.threshold > 1 {
+		if math.IsNaN(p.threshold) || math.IsInf(p.threshold, 0) || p.threshold < 0.5 || p.threshold > 1 {
 			return nil, errors.New("local_model.min_score must be between 0.5 and 1")
 		}
 		p.mode = mc.Mode

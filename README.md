@@ -14,7 +14,13 @@ The proxy buffers each request body once, then can replay it on another attempt.
 
 The proxy never logs request paths, bodies, authorization headers, or upstream error bodies. Metrics are disabled by default because `/metrics` would otherwise be reachable through a broad ingress path; enable them only behind an internal-only route.
 
-## Configuration
+## Unified configuration
+
+Starting with v0.3.0, place `config.toml` in the working directory to configure proxy settings, retries, model ACL and masking together. The installer uses `/home/cliproxy/cpa-guard/config.toml`. Copy [config.example.toml](config.example.toml) for a new installation; existing deployments can keep their legacy configuration until migration. A present TOML file is authoritative, while an absent default retains the existing environment/ACL/JSON behavior. `CONFIG_FILE` overrides the path.
+
+`[mask] allow_keys = ["key-a"]` applies masking only to selected original CPA keys; other keys retain ordinary proxy behavior. The sample starts with masking disabled and an empty key list. [Unified configuration and migration](docs/configuration.md)
+
+## Legacy configuration
 
 Copy `.env.example` to the service's `.env` and adjust the retry budget to the caller's deadline. The important defaults for a local deployment are:
 
@@ -167,12 +173,12 @@ cpa-guard_<version>_linux_amd64.tar.gz
 cpa-guard_<version>_linux_aarch64.tar.gz
 ```
 
-Each archive contains the `cpa-guard` binary with built-in masking, `.env.example`, `mask.example.json`, the installer script, masking documentation, and third-party notices and licenses.
+Each archive contains the `cpa-guard` binary with built-in masking, `config.example.toml`, `.env.example`, `mask.example.json`, the installer script, masking documentation, and third-party notices and licenses.
 
 Building requires Go 1.26.8 or later. Model tests compare real inference and JSON/SSE restoration against Magpie commit `609e483ffcad985a6da6674ba3574c87e0ca1489`; their reproducible outputs are stored under `artifacts/`.
 
 The included GitHub Actions run formatting/vet/race and pinned-model parity tests on pull requests and
-publish both Linux archives when a `v*` tag is pushed. The release assets are
+prepare both Linux archives and a draft release when a `v*` tag is pushed. A maintainer publishes the draft manually. The release assets are
 compatible with the installer URL layout used by the release workflow.
 
 ## Install

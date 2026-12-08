@@ -15,6 +15,7 @@ type Service struct {
 	active     *processor
 	checked    [32]byte
 	unreadable bool
+	decode     func([]byte) (Config, error)
 }
 
 func configBytes(path string) ([]byte, error) {
@@ -27,6 +28,14 @@ func configBytes(path string) ([]byte, error) {
 }
 
 func Load(path string) (*Service, error) {
+	return load(path, nil)
+}
+
+func LoadWith(path string, decode func([]byte) (Config, error)) (*Service, error) {
+	return load(path, decode)
+}
+
+func load(path string, decode func([]byte) (Config, error)) (*Service, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -35,11 +44,24 @@ func Load(path string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := buildConfig(raw, filepath.Dir(path), nil)
+	s := &Service{path: path, decode: decode}
+	g, err := s.build(raw, nil)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{path: path, active: g, checked: sha256.Sum256(raw)}, nil
+	s.active, s.checked = g, sha256.Sum256(raw)
+	return s, nil
+}
+
+func (s *Service) build(raw []byte, previous *processor) (*processor, error) {
+	if s.decode == nil {
+		return buildConfig(raw, filepath.Dir(s.path), previous)
+	}
+	c, err := s.decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	return buildSettings(c, filepath.Dir(s.path), previous)
 }
 
 func (s *Service) current() *processor {
@@ -58,7 +80,7 @@ func (s *Service) current() *processor {
 	if sum == s.checked {
 		return s.active
 	}
-	next, err := buildConfig(raw, filepath.Dir(s.path), s.active)
+	next, err := s.build(raw, s.active)
 	s.checked = sum
 	if err != nil {
 		log.Printf("configuration update rejected: %v", err)
@@ -70,3 +92,17 @@ func (s *Service) current() *processor {
 }
 
 func (s *Service) Dashboard(w http.ResponseWriter, r *http.Request) { s.current().dashboard(w, r) }
+
+type Request struct{ processor *processor }
+
+func (s *Service) ForKey(key string) *Request {
+	g := s.current()
+	if g.allowKeys != nil && !g.allowKeys["*"] && !g.allowKeys[key] {
+		return nil
+	}
+	return &Request{processor: g}
+}
+
+func (r *Request) Prepare(w http.ResponseWriter, request *http.Request, maxBodyBytes int64) ([]byte, *Exchange, int) {
+	return r.processor.prepare(w, request, maxBodyBytes)
+}

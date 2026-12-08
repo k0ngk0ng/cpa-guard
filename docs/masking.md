@@ -2,6 +2,8 @@
 
 cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON 或 SSE 响应时还原占位符。所有能力运行在同一个 guard 进程中，共用现有的 8217 端口。内置 Mask 从 v0.2.1 开始提供。
 
+从 v0.3.0 开始可使用统一的 `config.toml`，并通过 `mask.allow_keys` 选择需要脱敏的 CPA Key。新部署和迁移步骤见 [统一配置](configuration.md)。下文的 `.env` 与 `mask.json` 是继续兼容的旧配置方式。
+
 ```text
 客户端 → cpa-guard:8217（ACL → 脱敏 → 重试 → 响应还原）→ CLIProxyAPI:8317
 ```
