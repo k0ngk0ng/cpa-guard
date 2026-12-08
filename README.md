@@ -178,7 +178,7 @@ Each archive contains the `cpa-guard` binary with built-in masking, `config.exam
 Building requires Go 1.26.8 or later. Model tests compare real inference and JSON/SSE restoration against Magpie commit `609e483ffcad985a6da6674ba3574c87e0ca1489`; their reproducible outputs are stored under `artifacts/`.
 
 The included GitHub Actions run formatting/vet/race and pinned-model parity tests on pull requests and
-prepare both Linux archives and a draft release when a `v*` tag is pushed. A maintainer publishes the draft manually. The release assets are
+publish both Linux archives when a `v*` tag is pushed. Server upgrades are performed separately by the operator. The release assets are
 compatible with the installer URL layout used by the release workflow.
 
 ## Install

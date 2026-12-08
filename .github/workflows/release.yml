@@ -92,7 +92,7 @@ jobs:
             dist/*.tar.gz.sha256
           if-no-files-found: error
 
-  draft:
+  publish:
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -103,7 +103,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Prepare draft for manual publication
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -113,5 +113,4 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "${GITHUB_REF_NAME}" \
-            --draft \
             --generate-notes
