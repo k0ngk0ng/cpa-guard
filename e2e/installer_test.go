@@ -15,7 +15,7 @@ import (
 )
 
 func TestUnifiedInstallerPreservesConfiguration(t *testing.T) {
-	for _, mode := range []string{"fresh", "unified", "legacy"} {
+	for _, mode := range []string{"fresh", "unified", "legacy", "invalid-unified", "unsupported-unified", "unhealthy"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			base := filepath.Join(dir, "user", "cpa-guard")
@@ -28,8 +28,23 @@ func TestUnifiedInstallerPreservesConfiguration(t *testing.T) {
 			}
 			original := ""
 			name := "config.toml"
-			if mode == "unified" {
+			if mode == "unified" || mode == "unsupported-unified" || mode == "unhealthy" {
 				original = "[guard]\napp_port=9188\n[mask]\nenabled=false\nseed='installer-test-private-seed-value'\nallow_keys=[]\n"
+			}
+			previous := filepath.Join(base, "releases", "0.2.3")
+			if mode == "invalid-unified" || mode == "unsupported-unified" {
+				if mode == "invalid-unified" {
+					original = "[guard]\napp_port='invalid-private-config-value'\n"
+				}
+				if err := os.MkdirAll(previous, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(previous, filepath.Join(base, "current")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "system", "cpa-guard.service"), []byte("previous service definition"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if mode == "legacy" {
 				name = ".env"
@@ -43,11 +58,18 @@ func TestUnifiedInstallerPreservesConfiguration(t *testing.T) {
 			var archive bytes.Buffer
 			compressed := gzip.NewWriter(&archive)
 			bundle := tar.NewWriter(compressed)
+			binary := os.Getenv("CPA_GUARD_TEST_BINARY")
+			if mode == "unsupported-unified" {
+				binary = filepath.Join(dir, "old-guard")
+				if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 2\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, entry := range []struct {
 				source, target string
 				mode           int64
 			}{
-				{os.Getenv("CPA_GUARD_TEST_BINARY"), "cpa-guard", 0755},
+				{binary, "cpa-guard", 0755},
 				{"../config.example.toml", "config.example.toml", 0644},
 				{"../.env.example", ".env.example", 0644},
 			} {
@@ -85,7 +107,7 @@ func TestUnifiedInstallerPreservesConfiguration(t *testing.T) {
 				"chown":     "exit 0\n",
 				"systemctl": "printf '%s\\n' \"$*\" >> \"$INSTALL_TEST_SYSTEM_LOG\"\n",
 				"runuser":   "shift 3\nexec \"$@\"\n",
-				"curl":      "case \"$*\" in *healthz*) printf 200; exit 0;; esac\noutput=\nurl=\nwhile [ $# -gt 0 ]; do\ncase \"$1\" in -o) output=$2; shift 2;; https://*) url=$1; shift;; *) shift;; esac\ndone\n[ -n \"$output\" ] && [ -n \"$url\" ] || exit 1\ncp \"$INSTALL_TEST_DOWNLOADS/${url##*/}\" \"$output\"\n",
+				"curl":      "case \"$*\" in *healthz*) if [ \"${INSTALL_TEST_UNHEALTHY:-0}\" = 1 ]; then printf 503; else printf 200; fi; exit 0;; esac\noutput=\nurl=\nwhile [ $# -gt 0 ]; do\ncase \"$1\" in -o) output=$2; shift 2;; https://*) url=$1; shift;; *) shift;; esac\ndone\n[ -n \"$output\" ] && [ -n \"$url\" ] || exit 1\ncp \"$INSTALL_TEST_DOWNLOADS/${url##*/}\" \"$output\"\n",
 			}
 			for name, body := range stubs {
 				if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+body), 0755); err != nil {
@@ -110,7 +132,34 @@ func TestUnifiedInstallerPreservesConfiguration(t *testing.T) {
 			cmd := exec.Command("bash", installer, "--version", "0.3.0")
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"), "INSTALL_TEST_DOWNLOADS="+downloads, "INSTALL_TEST_SYSTEM_LOG="+filepath.Join(dir, "systemctl.log"), "TMPDIR="+filepath.Join(dir, "tmp"), "HEALTH_CHECK_TIMEOUT=1")
+			if mode == "unhealthy" {
+				cmd.Env = append(cmd.Env, "INSTALL_TEST_UNHEALTHY=1")
+			}
 			out, err := cmd.CombinedOutput()
+			if mode == "unhealthy" {
+				if err == nil || strings.Contains(string(out), "Done.") {
+					t.Fatal("unhealthy service was reported as an installed release", err, string(out))
+				}
+				return
+			}
+			if mode == "invalid-unified" || mode == "unsupported-unified" {
+				if err == nil || strings.Contains(string(out), "invalid-private-config-value") {
+					t.Fatal("invalid unified configuration did not stop installation safely", err, string(out))
+				}
+				current, err := os.Readlink(filepath.Join(base, "current"))
+				if err != nil || current != previous {
+					t.Fatal("failed validation switched the current release", err)
+				}
+				preserved, _ := os.ReadFile(unit)
+				if string(preserved) != "previous service definition" {
+					t.Fatal("failed validation replaced the running service definition")
+				}
+				calls, _ := os.ReadFile(filepath.Join(dir, "systemctl.log"))
+				if strings.Contains(string(calls), "restart") || strings.Contains(string(calls), "daemon-reload") {
+					t.Fatal("failed validation touched the running service")
+				}
+				return
+			}
 			if err != nil || strings.Contains(string(out), "installer-test-private-seed-value") {
 				t.Fatal("installer failed or exposed secrets", err, string(out))
 			}

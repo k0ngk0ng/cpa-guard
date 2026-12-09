@@ -170,6 +170,18 @@ switch_current() {
   chown -h "${APP_USER}:${APP_GROUP}" "${CURRENT_LINK}" || true
 }
 
+validate_unified_config() {
+  if [[ ! -f "${CONFIG_FILE}" ]]; then
+    return 0
+  fi
+  local candidate="${RELEASES_DIR}/${VERSION}/cpa-guard"
+  echo "==> Validate config.toml with target release"
+  if ! (cd "${BASE_DIR}" && runuser -u "${APP_USER}" -- env CONFIG_FILE="${CONFIG_FILE}" "${candidate}" -check-config); then
+    echo "ERROR: target release cannot load config.toml; current release and service were not switched" >&2
+    return 1
+  fi
+}
+
 ensure_env_file() {
   if [[ -f "${CONFIG_FILE}" ]]; then
     chown "${APP_USER}:${APP_GROUP}" "${CONFIG_FILE}"
@@ -274,7 +286,7 @@ wait_for_healthy() {
   while true; do
     elapsed=$(( $(date +%s) - start_time ))
     if (( elapsed >= timeout )); then
-      echo "    WARN: health check timeout after ${timeout}s" >&2
+      echo "    ERROR: health check timeout after ${timeout}s" >&2
       return 1
     fi
     http_code="$(curl -sS -w '%{http_code}' -o /dev/null "${health_url}" 2>/dev/null || true)"
@@ -292,12 +304,13 @@ main() {
   ensure_user
   ensure_dirs
   download_and_extract
+  validate_unified_config
   switch_current
   ensure_env_file
   ensure_bin_link
   ensure_systemd_unit
   restart_service
-  wait_for_healthy || true
+  wait_for_healthy
   echo
   echo "Done."
   if [[ -f "${CONFIG_FILE}" ]]; then
