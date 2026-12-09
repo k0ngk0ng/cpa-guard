@@ -2,6 +2,8 @@
 
 cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON 或 SSE 响应时还原占位符。所有能力运行在同一个 guard 进程中，共用现有的 8217 端口。内置 Mask 从 v0.2.1 开始提供。
 
+当前修复遵循：Mask 处理失败时保留原始内容继续转发，不因附件、模型故障或脱敏处理上限拒绝或截断业务流量。guard 原有的 ACL、正文上限和上游错误处理仍然生效。
+
 从 v0.3.0 开始可使用统一的 `config.toml`，并通过 `mask.allow_keys` 选择需要脱敏的 CPA Key。新部署和迁移步骤见 [统一配置](configuration.md)。下文的 `.env` 与 `mask.json` 是继续兼容的旧配置方式。
 
 ```text
@@ -22,7 +24,7 @@ cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON 或 SSE 响�
 
 源码构建需要 Go 1.26.8 或更高版本。在仓库根目录执行 `make build`，生成 `bin/cpa-guard`。以下启动示例使用源码构建路径，解压发布包后使用 `./cpa-guard` 启动。
 
-设置 `MASK_ENABLED=true` 后，guard 启动时读取工作目录中的 `mask.json`，无需设置路径变量。使用安装器的部署，默认路径为 `/home/cliproxy/cpa-guard/mask.json`，与 `.env` 和 `model-acl.toml` 位于同一目录。`MASK_ENABLED` 未设置或为 `false` 时，Mask 关闭，配置文件和种子均不读取。开关为 `true` 时，配置文件必须存在且有效。
+设置 `MASK_ENABLED=true` 后，guard 启动时读取工作目录中的 `mask.json`，无需设置路径变量。使用安装器的部署，默认路径为 `/home/cliproxy/cpa-guard/mask.json`，与 `.env` 和 `model-acl.toml` 位于同一目录。`MASK_ENABLED` 未设置或为 `false` 时，Mask 关闭，配置文件和种子均不读取。开关为 `true` 时应准备有效配置；运行时遇到仅影响 Mask 的配置错误会停用脱敏并继续代理。安装前的 `-check-config` 仍严格报错。
 
 复制配置示例，并在启动环境中设置固定的 `PAGOR_MASK_SEED`。
 
@@ -59,9 +61,9 @@ curl -sS http://127.0.0.1:8217/v1/chat/completions \
   -d '{"model":"gpt-4.1-mini","messages":[{"role":"user","content":"请重复项目名：夜莺计划"}]}'
 ```
 
-启用 Mask 时，`MASK_CONFIG_FILE` 仅用于覆盖默认路径。文件缺失、不可读、JSON 无效、符号链接损坏、种子缺失或不足 32 字节时，guard 拒绝启动。若需要使用其他种子环境变量名，可在 JSON 中设置 `mask_key_env`；默认值为 `PAGOR_MASK_SEED`。
+启用 Mask 时，`MASK_CONFIG_FILE` 仅用于覆盖默认路径。文件缺失、不可读、JSON 无效、符号链接损坏、种子缺失或不足 32 字节时，运行进程停用 Mask 并输出警告，普通转发继续。`-check-config` 会返回错误，供安装器在替换服务前检查。若需要使用其他种子环境变量名，可在 JSON 中设置 `mask_key_env`；默认值为 `PAGOR_MASK_SEED`。
 
-Mask 配置只包含策略、可选的种子环境变量名、管理员凭据和本地模型设置。监听地址由 `APP_PORT` 或 `LISTEN_ADDR` 控制，上游地址由 `UPSTREAM_URL` 控制。旧配置中的 `listen`、`upstreams` 和 `clients` 字段会被拒绝。
+Mask 配置只包含策略、可选的种子环境变量名、管理员凭据和本地模型设置。监听地址由 `APP_PORT` 或 `LISTEN_ADDR` 控制，上游地址由 `UPSTREAM_URL` 控制。旧配置中的 `listen`、`upstreams` 和 `clients` 字段属于无效 Mask 配置，应移除。
 
 ## 转发与权限
 
@@ -74,9 +76,9 @@ Mask 保留原始凭据、模型名和协议路径。guard 的模型 ACL 先检�
 | Gemini | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`，也支持 `/v1/models/{model}:…` |
 | 模型目录 | `GET /v1/models`、`GET /v1beta/models`；保留 guard 对 `/v1/models` 的 ACL 过滤 |
 
-客户凭据只能放在 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key` 其中一个请求头中。查询参数凭据会被拒绝。Gemini 流式 SSE 可使用 `?alt=sse`，Anthropic 可使用 `?beta=true`。启用模型 ACL 后，仍受 guard 原有的接口和查询参数限制。
+Mask 支持从 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key` 其中一个请求头选择凭据。缺失、格式错误、多来源或查询参数凭据会跳过 Mask，交由原 guard ACL 和 CPA 处理。Gemini 流式 SSE 可使用 `?alt=sse`，Anthropic 可使用 `?beta=true`。启用模型 ACL 后，仍受 guard 原有的接口和查询参数限制。
 
-模型目录请求必须使用空正文。不支持的业务接口在转发前返回 `404`。`/healthz`、`/readyz` 和按原配置启用的 `/metrics` 继续由 guard 提供。
+模型目录带正文、未知接口、不支持的查询参数或正文格式均跳过 Mask，继续原代理流程。`/healthz`、`/readyz` 和按原配置启用的 `/metrics` 继续由 guard 提供。
 
 ## 脱敏策略
 
@@ -84,28 +86,28 @@ Mask 保留原始凭据、模型名和协议路径。guard 的模型 ACL 先检�
 | --- | --- |
 | 内置规则 | 复用 Magpie 的秘密、个人信息规则及误报过滤，包括 API 密钥、JWT、PEM 私钥、连接串密码、邮箱、手机号、身份证号和银行卡号；示例域名和示例凭据遵循 Magpie 的保留策略 |
 | `policy.secrets`、`policy.personal` | 均默认 `true`；按类别关闭检测，同时关闭两项时跳过模型 |
-| `policy.kinds`、`policy.actions` | 使用 Magpie 的类型名控制检测与 `mask`、`warn`、`block` 动作；`warn` 保留原值并记录事件 |
+| `policy.kinds`、`policy.actions` | 使用 Magpie 的类型名控制检测；`mask` 替换，`warn` 保留原值并记录事件，旧 `block` 按 `mask` 处理并继续转发 |
 | `policy.shape` | 默认 `false`；启用 Magpie 的凭据形状保留策略 |
 | `policy.words` | 命中字面量时替换为 `{{TERM_…}}`。可通过 `ignore_case` 忽略大小写，或用 `whole_words` 要求匹配位置两侧均为词边界 |
-| `policy.rules` | 自定义 Go 正则表达式和类型名。存在捕获组时处理第一组，否则处理整个匹配。默认替换，`action: "block"` 拦截整条请求 |
+| `policy.rules` | 自定义 Go 正则表达式和类型名。存在捕获组时处理第一组，否则处理整个匹配。默认替换；旧 `action: "block"` 同样执行替换并转发 |
 | `policy.allow` | 按完整匹配值、不区分大小写放行 |
 | 消息与工具 | 检查消息、文本形式的工具结果、工具参数和工具描述。嵌套 JSON 参数按本层语法还原，保留引号与反斜杠 |
 | 协议结构 | 模型名、调用 ID、工具名和 schema 结构保留。签名及加密推理材料作为协议数据处理。签名历史中的受保护字段遵循 Magpie 的原样保留策略 |
-| 附件 | 默认拒绝协议支持的图片、音频和文件输入。`allow_attachments: true` 允许附件原样发送，保护范围限于文本。guard 不做 OCR |
+| 附件 | 图片、音频和文件输入始终原样发送，同时脱敏可处理的文本。旧 `allow_attachments` 字段保留兼容，`false` 也不拦截。guard 不做 OCR |
 | 本地模型 | 可选的 AstrLink Guard 根据上下文补充识别人名、地址、邮箱、电话、账号、银行卡和秘密。内部项目代号等业务词汇可继续用词表和正则精确指定 |
 
-JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、签名及部分模板字段会保留原值；不应据此推断任意字段都会脱敏。外层只接受未压缩的 JSON 请求，正文上限为 8 MiB。启用 Mask 时，原始请求正文只保存在内存中，不进入磁盘重放文件。
+JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、签名及部分模板字段会保留原值；不应据此推断任意字段都会脱敏。Mask 处理未压缩且不超过 8 MiB 的 JSON 请求，原始正文只保存在内存中。其他格式及超出处理预算的请求使用普通代理流程，保留原 guard 正文上限和磁盘重放策略。
 
-## 查看脱敏与拦截记录
+## 查看脱敏与透传记录
 
-每次实际替换或因脱敏策略、处理限制、本地模型故障等原因阻断业务请求时，guard 立即向标准错误输出一条 JSON 事件。客户端响应头 `X-Pagor-Request-Id` 可关联同一次决策。普通未命中请求不会产生脱敏事件。
+每次实际替换、命中提醒策略或因处理限制、本地模型故障等原因回退时，guard 立即向标准错误输出一条 JSON 事件。客户端响应头 `X-Pagor-Request-Id` 可关联同一次决策。普通未命中请求不会产生脱敏事件。
 
 | 日志字段 | 含义 |
 | --- | --- |
 | `action=masked` | guard 已替换匹配值，开始尝试向上游发送。`upstream_attempted=true`；上游最终是否成功由业务响应给出 |
-| `action=warned` | 命中警告策略，保留原值并继续转发；不计入拦截数 |
-| `action=blocked` | guard 在转发前拒绝请求，`upstream_attempted=false`。例如 `reason=policy` 表示命中拦截规则，`reason=model_unavailable` 表示模型不可用 |
-| `kinds` | 按替换后的类型统计命中位置数。拦截规则在第一次命中时停止扫描，并记录该类型 |
+| `action=warned` | 命中警告策略，保留原值并继续转发 |
+| `action=passthrough` | Mask 跳过处理或使用规则回退，继续转发。`reason=model_unavailable` 表示模型不可用；`reason=processing_limit` 表示超过处理预算 |
+| `kinds` | 按替换后的类型统计命中位置数 |
 | `client`、`path`、`request_id` | 由请求凭据派生的匿名客户标识、协议路径和 guard 生成的请求编号。记录中不写入正文、原始敏感值、占位符或凭据 |
 
 使用容器或服务管理器时，查看该进程的日志即可。直接从终端运行可将日志追加到文件，重启后继续查看。
@@ -114,15 +116,17 @@ JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、�
 ./bin/cpa-guard 2>>cpa-guard-mask.log
 ```
 
-在另一个终端查看最近拦截的请求。
+在另一个终端查看最近回退透传的事件。
 
 ```sh
-rg '"action":"blocked"' cpa-guard-mask.log | tail -20
+rg '"action":"passthrough"' cpa-guard-mask.log | tail -20
 ```
 
 网页需要独立的管理员密码。在 guard 启动环境中设置 `PAGOR_MASK_ADMIN_KEY`，并在 JSON 配置顶层增加 `"admin_key_env": "PAGOR_MASK_ADMIN_KEY"`。密码须与客户密钥不同。打开 [本机脱敏记录](http://127.0.0.1:8217/admin/masking)，浏览器提示登录时填写用户名 `admin` 和该环境变量的值。监听地址不同时请使用实际地址，对外发布时通过 HTTPS 访问。
 
-页面每 10 秒刷新，展示本进程的累计脱敏及拦截请求数，以及最近 200 条事件。配置热更新会保留这些记录，进程重启后页面重新计数。长期记录由标准错误输出的日志保留。示例 [examples/mask-monitored.json](../examples/mask-monitored.json) 同时启用本地模型和管理页面。
+统一配置可直接设置 `[mask] admin_key = "自己的管理密码"`；也可使用 `admin_key_env`。Mask 未启用时仍可访问已配置的管理页面，页面显示“未启用”。
+
+页面每 10 秒刷新，展示累计脱敏请求数、回退事件数和最近 200 条事件。展开事件可查看类型、来源、遮星原值、实际发送的替换值及命中次数；例如手机号显示 `138****8000 → {{PHONE_…}}`。每条事件最多展示 256 组替换明细，超出的命中显示汇总数量。页面和明细仅保存在当前进程内存中；原值始终遮星，替换值不会写入持久日志。配置热更新会保留这些记录，进程重启后页面重新计数。长期记录由标准错误输出的日志保留。示例 [examples/mask-monitored.json](../examples/mask-monitored.json) 同时启用本地模型和管理页面。
 
 ## 配置热更新
 
@@ -166,7 +170,7 @@ guard 默认只用规则和词表。在仓库根目录执行 `make model`，将�
 }
 ```
 
-模型使用 Magpie 相同的文本提取、分块、预测及误报过滤，再与规则结果合并。`mode: "auto"` 最多等待 2 秒，模型不可用时继续使用规则；适合交互延迟优先的部署。`mode: "strict"` 默认等待 15 秒，文件缺失、校验或加载失败时返回 `503`。省略 `mode` 等同于 `strict`。两种模式在等待超时后均使用已经完成的模型结果和规则，不因繁忙直接拦截。`strict` 超时后 1 分钟内最多等待 2 秒，完整处理成功后恢复。`wait_ms` 可覆盖等待预算，范围为 1 至 30000 毫秒。
+模型使用 Magpie 相同的文本提取、分块、预测及误报过滤，再与规则结果合并。`mode: "auto"` 最多等待 2 秒，模型不可用时继续使用规则；适合交互延迟优先的部署。`mode: "strict"` 默认等待 15 秒，文件缺失、校验或加载失败时继续使用规则。省略 `mode` 等同于 `strict`。两种模式在等待超时后均使用已经完成的模型结果和规则，不因繁忙直接拦截。`strict` 超时后 1 分钟内最多等待 2 秒，完整处理成功后恢复。`wait_ms` 可覆盖等待预算，范围为 1 至 30000 毫秒。
 
 缓存、队列和并发策略复用 Magpie：AstrLink 文本按约 4 KiB 分块，优先处理新文本，合并进行中的重复推理，共享最多 4 个 CPU 核心，缓存最多 20000 项预测。缓存默认保存在模型目录的 `cache/`，也可通过 `cache_directory` 指定；相对路径以配置文件所在目录为基准。持久化文件仅含文本 SHA-256、位置、标签及分数，不保存原文。模型空闲 10 分钟后释放，实际加载故障按 30 秒至 10 分钟退避重试；模型文件尚未安装时，补齐文件可直接重试。
 
@@ -180,7 +184,7 @@ guard 默认只用规则和词表。在仓库根目录执行 `make model`，将�
 
 更换种子或请求凭据会改变占位符。进程重启后，携带原始历史的请求可重建映射。仅由上游保管历史的会话依赖原实例内存，多副本部署应按客户固定路由。映射缺失或模型改写了标识的主体时，客户端会看到上游的文本。
 
-SSE 直接复用 Magpie 的流式还原器，支持常规文本和工具参数中的分段占位符。它保留上游的局限：占位符拆分期间若交错出现另一 Chat choice 的内容，部分标识可能无法还原；对照测试会校验这一行为。常规响应最大 16 MiB，每个 SSE 事件最大 2 MiB。无效请求、规则拦截和不支持的接口都在访问上游之前返回，流传输中断时返回流错误。guard 不记录请求正文、响应正文和凭据。
+SSE 直接复用 Magpie 的流式还原器，支持常规文本和工具参数中的分段占位符。它保留上游的局限：占位符拆分期间若交错出现另一 Chat choice 的内容，部分标识可能无法还原；对照测试会校验这一行为。常规 JSON 的还原预算为 16 MiB，单个 SSE 事件为 2 MiB；超出预算时透传原始内容及后续数据，不截断、不注入错误事件。无效 JSON、压缩响应及上游错误保留原状态和正文。还原异常时保留尚未交付的内容并继续透传，网络连接本身中断仍按真实网络错误处理。guard 不记录请求正文、响应正文和凭据。
 
 ## 验证
 
@@ -193,6 +197,6 @@ make lint
 make test
 ```
 
-端到端测试启动一个真实 cpa-guard 进程和本机 HTTP 模拟上游，同时断言上游收到的占位符、原 CPA 凭据和客户端收到的原值。覆盖三种协议、普通与流式响应、工具参数、租户隔离、跨轮复用、默认文件与显式路径、缺失或无效配置、未预配置的凭据透传、并发凭据隔离、映射缓存淘汰、拦截、热更新、503 和 SSE 错误重试、按密钥重试及模型 ACL。运行结果写入 `artifacts/tests.jsonl`；单独执行 `make test-e2e` 可生成 `artifacts/e2e.jsonl`。审计示例写入 `artifacts/masking-sample.jsonl` 和 `artifacts/masking-preview.html`。编译缓存、测试临时目录和二进制都在仓库目录内。
+端到端测试启动一个真实 cpa-guard 进程和本机 HTTP 模拟上游，同时断言上游收到的占位符、原 CPA 凭据和客户端收到的原值。覆盖三种协议、普通与流式响应、工具参数、租户隔离、跨轮复用、默认文件与显式路径、缺失或无效配置、未预配置的凭据透传、并发凭据隔离、映射缓存淘汰、失败透传、热更新、503 和 SSE 错误重试、按密钥重试及模型 ACL。运行结果写入 `artifacts/tests.jsonl`；单独执行 `make test-e2e` 可生成 `artifacts/e2e.jsonl`。审计示例写入 `artifacts/masking-sample.jsonl` 和 `artifacts/masking-preview.html`，替换明细预览写入 `artifacts/masking-details-preview.html`。编译缓存、测试临时目录和二进制都在仓库目录内。
 
 安装模型后，执行 `make test-model` 和 `make test-model-race`。测试覆盖真实权重、109 组独立 Magpie 参考输出、普通与交错 SSE、模型等待、后台缓存、持久化隐私及安装后恢复；结果写入 `artifacts/model-e2e.jsonl` 和 `artifacts/model-race.jsonl`。规则参考同样有 109 组，固定参考源码版本为 `609e483ffcad985a6da6674ba3574c87e0ca1489`。测试会规范化占位符的随机后缀，同时校验类型、对应关系及还原后的完整 JSON。

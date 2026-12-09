@@ -56,6 +56,14 @@ func TestUnifiedMagpieReferenceParity(t *testing.T) {
 	runMagpieCases(t, "testdata/magpie-parity.json", "", true)
 }
 
+func TestMagpieAttachmentReferenceParity(t *testing.T) {
+	runMagpieCases(t, "testdata/magpie-attachments-parity.json", "", false)
+}
+
+func TestUnifiedMagpieAttachmentReferenceParity(t *testing.T) {
+	runMagpieCases(t, "testdata/magpie-attachments-parity.json", "", true)
+}
+
 func TestAstrLinkUnifiedMagpieModelParity(t *testing.T) {
 	directory := os.Getenv("PAGOR_MASK_TEST_MODEL")
 	if directory == "" {
@@ -91,7 +99,11 @@ func runMagpieCases(t *testing.T, path, modelDirectory string, unified bool) {
 	if err := json.Unmarshal(raw, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if corpus.Commit != "609e483ffcad985a6da6674ba3574c87e0ca1489" || len(corpus.Cases) < 50 {
+	minimum := 50
+	if strings.HasSuffix(path, "magpie-attachments-parity.json") {
+		minimum = 4
+	}
+	if corpus.Commit != "609e483ffcad985a6da6674ba3574c87e0ca1489" || len(corpus.Cases) < minimum {
 		t.Fatal("unverified or incomplete Magpie reference corpus")
 	}
 	if modelDirectory != "" && corpus.ModelRevision != "7216b6a3b897ef903d4b1ba367ae6fb95b0fa5e4" {
@@ -238,7 +250,7 @@ func TestMagpieActionPolicy(t *testing.T) {
 			const value = "PRIVATE-12345678"
 			f := start(t, func(w http.ResponseWriter, r *http.Request) {
 				body := received(r)
-				if action == "mask" && strings.Contains(body, value) {
+				if action != "warn" && strings.Contains(body, value) {
 					t.Error("custom policy was not masked")
 				}
 				if action == "warn" && !strings.Contains(body, value) {
@@ -251,12 +263,6 @@ func TestMagpieActionPolicy(t *testing.T) {
 			settings["policy"] = map[string]any{"rules": []any{map[string]any{"kind": "PRIVATE_CODE", "regex": "PRIVATE-[0-9]{8}"}}, "actions": map[string]string{"PRIVATE_CODE": action}}
 			saveSettings(t, f, settings)
 			n, out := ask(t, f, value, "policy-key")
-			if action == "block" {
-				if n != 400 || f.requests.Load() != 0 {
-					t.Fatal(n, out, f.requests.Load())
-				}
-				return
-			}
 			if n != 200 || !strings.Contains(out, value) || f.requests.Load() != 1 {
 				t.Fatal(n, out, f.requests.Load())
 			}

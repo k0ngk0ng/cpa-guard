@@ -102,6 +102,7 @@ type ScopedWriter struct {
 	writer      *Writer
 	buffer      *bufferedOutput
 	destination http.ResponseWriter
+	bypass      bool
 }
 
 func (e *Engine) NewWriter(w http.ResponseWriter) *ScopedWriter {
@@ -139,12 +140,66 @@ func (w *ScopedWriter) WriteHeader(status int) {
 	w.engine.run(func() { w.writer.WriteHeader(status) })
 	_ = w.emit()
 }
+func (w *ScopedWriter) heldBytes() []byte {
+	var raw []byte
+	if w.writer.pending != nil {
+		raw = append(raw, w.writer.pending.full...)
+	}
+	return append(raw, w.writer.buf.Bytes()...)
+}
+
+func (w *ScopedWriter) transform(fn func()) (panicked bool) {
+	defer func() { panicked = recover() != nil }()
+	w.engine.run(fn)
+	return false
+}
+
+func (w *ScopedWriter) fallback(raw []byte) error {
+	w.buffer.frames = nil
+	w.bypass = true
+	w.writer.pending = nil
+	w.writer.buf.Reset()
+	_, err := w.destination.Write(raw)
+	return err
+}
+
+func (w *ScopedWriter) Bypass() error {
+	if w.bypass {
+		return nil
+	}
+	return w.fallback(w.heldBytes())
+}
+
 func (w *ScopedWriter) Write(p []byte) (n int, err error) {
-	w.engine.run(func() { n, err = w.writer.Write(p) })
+	if w.bypass {
+		return w.destination.Write(p)
+	}
+	raw := w.heldBytes()
+	if w.transform(func() { n, err = w.writer.Write(p) }) {
+		return len(p), w.fallback(append(raw, p...))
+	}
 	if err == nil {
 		err = w.emit()
 	}
 	return
 }
-func (w *ScopedWriter) Finish() error { w.engine.run(w.writer.Finish); return w.emit() }
-func (w *ScopedWriter) Flush()        { w.engine.run(w.writer.Flush); _ = w.emit() }
+func (w *ScopedWriter) Finish() error {
+	if w.bypass {
+		return nil
+	}
+	raw := w.heldBytes()
+	if w.transform(w.writer.Finish) {
+		return w.fallback(raw)
+	}
+	return w.emit()
+}
+func (w *ScopedWriter) Flush() {
+	if w.bypass {
+		if f, ok := w.destination.(http.Flusher); ok {
+			f.Flush()
+		}
+		return
+	}
+	w.engine.run(w.writer.Flush)
+	_ = w.emit()
+}

@@ -177,8 +177,8 @@ func TestAstrLinkMissingModelRecoversAfterInstall(t *testing.T) {
 	config["local_model"] = map[string]any{"directory": installed, "mode": "strict"}
 	saveSettings(t, f, config)
 	n, _, state := modelAsk(t, f, "mail "+email)
-	if n != 503 || state != "unavailable" {
-		t.Fatal("missing strict model did not block", n, state)
+	if n != 200 || state != "unavailable" {
+		t.Fatal("missing strict model did not fall back to rules", n, state)
 	}
 	for _, name := range []string{"model_int8.onnx", "model_int8.onnx_data", "tokenizer.json"} {
 		data, err := os.ReadFile(filepath.Join(directory, name))

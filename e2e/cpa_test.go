@@ -124,9 +124,11 @@ func TestGuardMaskFilteredModels(t *testing.T) {
 	}
 }
 
-func TestGuardMaskModelListBodyIsRejected(t *testing.T) {
+func TestGuardMaskModelListBodyPassesThrough(t *testing.T) {
 	f := start(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Error("model listing forwarded an uninspected request body")
+		if received(r) != term {
+			t.Error("model list body was changed")
+		}
 		fmt.Fprint(w, `{}`)
 	})
 	for _, path := range []string{"/v1/models", "/v1beta/models"} {
@@ -137,8 +139,8 @@ func TestGuardMaskModelListBodyIsRejected(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
-		if res.StatusCode != 400 || f.requests.Load() != 0 {
-			t.Fatal("model list body was not rejected", res.StatusCode, f.requests.Load())
+		if res.StatusCode != 200 {
+			t.Fatal("model list body was not forwarded", res.StatusCode, f.requests.Load())
 		}
 	}
 }

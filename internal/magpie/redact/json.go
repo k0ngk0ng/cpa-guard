@@ -347,6 +347,11 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		}
 		if o.Secrets && under(path, args) && namedSecret(key, s) {
 			p := put("SECRET", s)
+			if o.Seen != nil {
+				hit := Hit{Kind: "SECRET", By: ByRule, Placeholder: p}
+				hit.Head, hit.Len = Hint("SECRET", s)
+				o.Seen(hit)
+			}
 			total++
 			return p
 		}

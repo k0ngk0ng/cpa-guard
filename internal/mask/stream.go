@@ -2,6 +2,8 @@ package mask
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
 	"io"
 	"net/http"
 
@@ -12,25 +14,41 @@ const eventLimit = 2 << 20
 
 func relayEvents(w http.ResponseWriter, body io.Reader, engine *redact.Engine) error {
 	writer := engine.NewWriter(w)
-	s := bufio.NewScanner(body)
-	s.Buffer(make([]byte, 4096), eventLimit)
-	size := 0
-	for s.Scan() {
-		line := s.Text()
-		size += len(line) + 1
-		if size > eventLimit {
-			return limitError
-		}
-		if _, err := io.WriteString(writer, line+"\n"); err != nil {
+	reader := bufio.NewReaderSize(body, 64<<10)
+	var event bytes.Buffer
+	for {
+		line, err := reader.ReadSlice('\n')
+		event.Write(line)
+		if event.Len() > eventLimit {
+			if err := writer.Bypass(); err != nil {
+				return err
+			}
+			if _, err := (responseFlusher{w}).Write(event.Bytes()); err != nil {
+				return err
+			}
+			_, err := io.Copy(responseFlusher{w}, reader)
 			return err
 		}
-		if line == "" {
-			size = 0
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		blank := bytes.Equal(line, []byte("\n")) || bytes.Equal(line, []byte("\r\n"))
+		comment := len(line) > 0 && line[0] == ':' && event.Len() == len(line)
+		if blank || comment || err != nil {
+			if _, writeErr := writer.Write(event.Bytes()); writeErr != nil {
+				return writeErr
+			}
+			event.Reset()
 			writer.Flush()
 		}
+		if err != nil {
+			if finishErr := writer.Finish(); finishErr != nil {
+				return finishErr
+			}
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
 	}
-	if err := s.Err(); err != nil {
-		return err
-	}
-	return writer.Finish()
 }

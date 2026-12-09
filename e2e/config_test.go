@@ -88,7 +88,7 @@ func TestMaskConcurrentCredentialIsolation(t *testing.T) {
 	}
 }
 
-func TestMaskConfigStartupFailures(t *testing.T) {
+func TestMaskConfigPreflightFailures(t *testing.T) {
 	for _, name := range []string{"invalid-default", "broken-default", "explicit-missing", "missing-seed"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -114,12 +114,12 @@ func TestMaskConfigStartupFailures(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, os.Getenv("CPA_GUARD_TEST_BINARY"))
+			cmd := exec.CommandContext(ctx, os.Getenv("CPA_GUARD_TEST_BINARY"), "-check-config")
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "LISTEN_ADDR=127.0.0.1:0", "MASK_CONFIG_FILE="+override, "MODEL_ACL_FILE=", "PAGOR_MASK_SEED="+seed, "MASK_ENABLED=true")
 			out, err := cmd.CombinedOutput()
-			if ctx.Err() != nil || err == nil || !strings.Contains(string(out), "configuration error:") {
-				t.Fatalf("invalid masking configuration did not prevent startup: error=%v output=%s", err, out)
+			if ctx.Err() != nil || err == nil || len(out) == 0 {
+				t.Fatalf("invalid masking configuration passed preflight: error=%v output=%s", err, out)
 			}
 		})
 	}
@@ -199,12 +199,12 @@ func TestMaskEnabledRequiresConfiguration(t *testing.T) {
 		t.Run(value, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, os.Getenv("CPA_GUARD_TEST_BINARY"))
+			cmd := exec.CommandContext(ctx, os.Getenv("CPA_GUARD_TEST_BINARY"), "-check-config")
 			cmd.Dir = t.TempDir()
 			cmd.Env = append(os.Environ(), "LISTEN_ADDR=127.0.0.1:0", "MODEL_ACL_FILE=", "MASK_CONFIG_FILE=", "MASK_ENABLED="+value)
 			out, err := cmd.CombinedOutput()
-			if ctx.Err() != nil || err == nil || !strings.Contains(string(out), "configuration error:") {
-				t.Fatal("enabled mask or malformed switch did not fail safely", err, string(out))
+			if ctx.Err() != nil || err == nil || len(out) == 0 {
+				t.Fatal("enabled mask or malformed switch passed preflight", err, string(out))
 			}
 		})
 	}

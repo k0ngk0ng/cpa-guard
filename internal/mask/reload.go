@@ -10,12 +10,13 @@ import (
 )
 
 type Service struct {
-	path       string
-	mu         sync.Mutex
-	active     *processor
-	checked    [32]byte
-	unreadable bool
-	decode     func([]byte) (Config, error)
+	path          string
+	mu            sync.Mutex
+	active        *processor
+	checked       [32]byte
+	unreadable    bool
+	decode        func([]byte) (Config, error)
+	dashboardOnly bool
 }
 
 func configBytes(path string) ([]byte, error) {
@@ -28,14 +29,14 @@ func configBytes(path string) ([]byte, error) {
 }
 
 func Load(path string) (*Service, error) {
-	return load(path, nil)
+	return load(path, nil, false)
 }
 
 func LoadWith(path string, decode func([]byte) (Config, error)) (*Service, error) {
-	return load(path, decode)
+	return load(path, decode, false)
 }
 
-func load(path string, decode func([]byte) (Config, error)) (*Service, error) {
+func load(path string, decode func([]byte) (Config, error), dashboardOnly bool) (*Service, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -44,7 +45,7 @@ func load(path string, decode func([]byte) (Config, error)) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{path: path, decode: decode}
+	s := &Service{path: path, decode: decode, dashboardOnly: dashboardOnly}
 	g, err := s.build(raw, nil)
 	if err != nil {
 		return nil, err
@@ -60,6 +61,9 @@ func (s *Service) build(raw []byte, previous *processor) (*processor, error) {
 	c, err := s.decode(raw)
 	if err != nil {
 		return nil, err
+	}
+	if s.dashboardOnly {
+		return buildDashboard(c, previous)
 	}
 	return buildSettings(c, filepath.Dir(s.path), previous)
 }
@@ -97,6 +101,9 @@ type Request struct{ processor *processor }
 
 func (s *Service) ForKey(key string) *Request {
 	g := s.current()
+	if !g.maskingEnabled {
+		return nil
+	}
 	if g.allowKeys != nil && !g.allowKeys["*"] && !g.allowKeys[key] {
 		return nil
 	}
@@ -105,4 +112,13 @@ func (s *Service) ForKey(key string) *Request {
 
 func (r *Request) Prepare(w http.ResponseWriter, request *http.Request, maxBodyBytes int64) ([]byte, *Exchange, int) {
 	return r.processor.prepare(w, request, maxBodyBytes)
+}
+
+func LoadDashboardWith(path string, decode func([]byte) (Config, error)) (*Service, error) {
+	return load(path, decode, true)
+}
+
+func (r *Request) RecordBypass(request *http.Request, reason string) {
+	g := r.processor
+	g.audit.record(auditEntry{Protocol: routeFor(request).proto}, "passthrough", reason, 0, nil)
 }

@@ -13,11 +13,11 @@
       {
         "kind": "EMBARGO",
         "pattern": "禁止外发",
-        "action": "block"
+        "action": "mask"
       }
     ],
     "allow": [],
-    "allow_attachments": false
+    "allow_attachments": true
   },
   "admin_key_env": "PAGOR_MASK_ADMIN_KEY",
   "local_model": {

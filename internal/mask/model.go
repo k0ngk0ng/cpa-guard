@@ -36,7 +36,7 @@ type localModel struct {
 	behind    atomic.Int64
 }
 
-var modelUnavailable = errors.New("local privacy model unavailable; nothing was sent")
+var modelUnavailable = errors.New("local privacy model unavailable")
 
 func newLocalModel(dir, cacheDir string) *localModel {
 	m := &localModel{dir: dir, cacheDir: cacheDir}

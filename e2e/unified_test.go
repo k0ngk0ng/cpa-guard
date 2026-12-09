@@ -159,12 +159,12 @@ func TestUnifiedMaskKeySelectionAndPrecedence(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
-		if res.StatusCode != 401 {
-			t.Fatal("ambiguous credential bypassed masking selection", res.StatusCode)
+		if res.StatusCode != 200 {
+			t.Fatal("mask added credential validation", res.StatusCode)
 		}
 	}
 	n, _ := send(t, f, "/v1/responses?key=normal-key", `{}`, "Authorization", "Bearer mask-selected-key")
-	if n != 401 || f.requests.Load() != 5 {
+	if n != 200 || f.requests.Load() != 9 {
 		t.Fatal("query credential bypassed key selection", n, f.requests.Load())
 	}
 }
@@ -182,8 +182,8 @@ func TestUnifiedUnselectedKeyKeepsNormalProxy(t *testing.T) {
 		t.Fatal("non-selected request inherited masking route/body restrictions", n)
 	}
 	n, _ = send(t, f, "/v1/custom-endpoint", `{}`, "Authorization", "Bearer mask-selected-key")
-	if n != 404 || f.requests.Load() != 1 {
-		t.Fatal("selected request skipped masking route checks", n)
+	if n != 200 || f.requests.Load() != 2 || <-seen != `{}` {
+		t.Fatal("selected request was blocked by mask route checks", n)
 	}
 }
 

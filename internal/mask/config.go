@@ -24,12 +24,13 @@ type Config struct {
 }
 
 type processor struct {
-	allowKeys    map[string]bool
-	audit        *auditTrail
-	adminEnabled bool
-	adminHash    [32]byte
-	clients      *vaultRegistry
-	policy       *policy
+	allowKeys      map[string]bool
+	audit          *auditTrail
+	maskingEnabled bool
+	adminEnabled   bool
+	adminHash      [32]byte
+	clients        *vaultRegistry
+	policy         *policy
 }
 
 func buildConfig(raw []byte, dir string, previous *processor) (*processor, error) {
@@ -57,7 +58,7 @@ func buildSettings(c Config, dir string, previous *processor) (*processor, error
 	if e != nil {
 		return nil, e
 	}
-	g := &processor{clients: newVaultRegistry([]byte(seed)), policy: p}
+	g := &processor{maskingEnabled: true, clients: newVaultRegistry([]byte(seed)), policy: p}
 	if c.AllowKeys != nil {
 		g.allowKeys = make(map[string]bool)
 		for _, key := range c.AllowKeys {
@@ -70,22 +71,12 @@ func buildSettings(c Config, dir string, previous *processor) (*processor, error
 	if previous != nil && bytes.Equal(previous.clients.seed, []byte(seed)) {
 		g.clients = previous.clients
 	}
-	if c.AdminKey != "" || c.AdminKeyEnv != "" {
-		k := c.AdminKey
-		if k == "" {
-			k = os.Getenv(c.AdminKeyEnv)
-		}
-		if k == "" {
-			return nil, errors.New("missing dashboard credential")
-		}
-		g.adminEnabled = true
-		g.adminHash = sha256.Sum256([]byte(k))
+	admin, err := buildDashboard(c, previous)
+	if err != nil {
+		return nil, err
 	}
-	if previous == nil {
-		g.audit = newAuditTrail()
-	} else {
-		g.audit = previous.audit
-	}
+	g.adminEnabled, g.adminHash, g.audit = admin.adminEnabled, admin.adminHash, admin.audit
+
 	if mc := c.LocalModel; mc != nil {
 		if mc.Directory == "" {
 			return nil, errors.New("local_model.directory is required")
@@ -123,6 +114,27 @@ func buildSettings(c Config, dir string, previous *processor) (*processor, error
 		} else {
 			p.model = newLocalModel(mc.Directory, cacheDir)
 		}
+	}
+	return g, nil
+}
+
+func buildDashboard(c Config, previous *processor) (*processor, error) {
+	g := &processor{}
+	if c.AdminKey != "" || c.AdminKeyEnv != "" {
+		k := c.AdminKey
+		if k == "" {
+			k = os.Getenv(c.AdminKeyEnv)
+		}
+		if k == "" {
+			return nil, errors.New("missing dashboard credential")
+		}
+		g.adminEnabled = true
+		g.adminHash = sha256.Sum256([]byte(k))
+	}
+	if previous == nil {
+		g.audit = newAuditTrail()
+	} else {
+		g.audit = previous.audit
 	}
 	return g, nil
 }

@@ -24,7 +24,7 @@ type Policy struct {
 	WholeWords       bool              `json:"whole_words" toml:"whole_words"`
 	Rules            []Rule            `json:"rules" toml:"rules"`
 	Allow            []string          `json:"allow" toml:"allow"`
-	AllowAttachments bool              `json:"allow_attachments" toml:"allow_attachments"`
+	AllowAttachments *bool             `json:"allow_attachments,omitempty" toml:"allow_attachments"`
 	Secrets          *bool             `json:"secrets,omitempty" toml:"secrets"`
 	Personal         *bool             `json:"personal,omitempty" toml:"personal"`
 	Kinds            map[string]bool   `json:"kinds,omitempty" toml:"kinds"`
@@ -33,15 +33,13 @@ type Policy struct {
 }
 
 type policy struct {
-	model       *localModel
-	threshold   float64
-	attachments bool
-	options     redact.Options
-	mode        string
-	wait        time.Duration
+	model     *localModel
+	threshold float64
+	options   redact.Options
+	mode      string
+	wait      time.Duration
 }
 
-var blocked = errors.New("request blocked by privacy policy")
 var limitError = errors.New("privacy processing limit exceeded")
 
 func compilePolicy(cfg Policy) (*policy, error) {
@@ -56,7 +54,7 @@ func compilePolicy(cfg Policy) (*policy, error) {
 		if !redact.KindName(kind) || !in(action, "mask", "warn", "block", "") {
 			return nil, errors.New("invalid privacy action")
 		}
-		if action != "mask" {
+		if action != "mask" && action != "block" {
 			o.Actions[kind] = action
 		}
 	}
@@ -72,7 +70,7 @@ func compilePolicy(cfg Policy) (*policy, error) {
 			return nil, errors.New("invalid policy action")
 		}
 		o.Rules = append(o.Rules, redact.Rule{Kind: r.Kind, Prefix: r.Prefix, Regex: pattern})
-		if r.Action != "mask" && r.Action != "" {
+		if r.Action != "mask" && r.Action != "block" && r.Action != "" {
 			o.Actions[redact.RuleKind(r.Kind)] = r.Action
 		}
 	}
@@ -86,7 +84,7 @@ func compilePolicy(cfg Policy) (*policy, error) {
 			return nil, errors.New("empty protected word")
 		}
 	}
-	return &policy{options: o, attachments: cfg.AllowAttachments, threshold: 0.8}, nil
+	return &policy{options: o, threshold: 0.8}, nil
 }
 
 type vault struct {
@@ -103,7 +101,10 @@ func newVault(seed []byte, id string) *vault {
 }
 
 type pass struct {
-	counts    map[string]int
-	warnings  map[string]int
-	blockKind string
+	counts      map[string]int
+	warnings    map[string]int
+	matches     []auditMatch
+	matchIndex  map[auditMatchKey]int
+	omittedMask int
+	omittedWarn int
 }

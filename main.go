@@ -70,6 +70,7 @@ type Config struct {
 	Retry429Enabled        bool
 	RetryStatuses          map[int]struct{}
 	Mask                   *mask.Service
+	MaskAdmin              *mask.Service
 	ModelACL               modelACL
 	ModelRules             modelRules
 	RetryKeys              map[string]bool
@@ -718,8 +719,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.cfg.Mask != nil && r.URL.Path == "/admin/masking" {
-		p.cfg.Mask.Dashboard(w, r)
+	if r.URL.Path == "/admin/masking" || r.URL.Path == "/admin/masking/" {
+		admin := p.cfg.MaskAdmin
+		if admin == nil {
+			admin = p.cfg.Mask
+		}
+		if admin == nil {
+			http.NotFound(w, r)
+		} else {
+			admin.Dashboard(w, r)
+		}
 		return
 	}
 
@@ -740,13 +749,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var selectedMask *mask.Request
 	if p.cfg.Mask != nil {
 		key, keyErr := requestAPIKey(r)
-		if keyErr != nil {
-			sendJSONError(w, keyErr.Status, keyErr.Message, 0)
-			p.metrics.recordStatus(keyErr.Status)
-			p.logRequest(requestID, r, keyErr.Status, 0, "mask_rejected", start)
-			return
+		if keyErr == nil {
+			selectedMask = p.cfg.Mask.ForKey(key)
 		}
-		selectedMask = p.cfg.Mask.ForKey(key)
 	}
 	if !p.acquire() {
 		sendJSONError(w, http.StatusServiceUnavailable, "retry capacity is currently full", 0)
@@ -801,15 +806,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var exchange *mask.Exchange
 	if selectedMask != nil {
-		var status int
-		body, exchange, status = p.prepareMask(w, r, body, selectedMask)
-		if status != 0 {
-			p.metrics.recordStatus(status)
-			p.logRequest(requestID, r, status, 0, "mask_rejected", start)
-			return
+		body, exchange = p.prepareMask(w, r, body, selectedMask)
+		if exchange != nil {
+			r = r.Clone(r.Context())
+			r.Header.Set("Accept-Encoding", "identity")
 		}
-		r = r.Clone(r.Context())
-		r.Header.Set("Accept-Encoding", "identity")
 	}
 	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange)
 	if status > 0 {

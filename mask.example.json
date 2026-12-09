@@ -13,10 +13,10 @@
       {
         "kind": "EMBARGO",
         "pattern": "禁止外发",
-        "action": "block"
+        "action": "mask"
       }
     ],
     "allow": [],
-    "allow_attachments": false
+    "allow_attachments": true
   }
 }

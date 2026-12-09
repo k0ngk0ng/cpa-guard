@@ -34,7 +34,7 @@ ignore_case = true
 whole_words = false
 rules = []
 allow = []
-allow_attachments = false
+allow_attachments = true
 
 [mask.local_model]
 directory = "models/astrlink-guard"

@@ -50,40 +50,59 @@ func spoolMaskBody(r *http.Request, cfg Config) (*spooledBody, error) {
 	if r.Body == nil || r.ContentLength == 0 {
 		return nil, nil
 	}
-	limit := min(cfg.MaxBodyBytes, int64(mask.MaxBodyBytes))
-	if r.ContentLength > limit {
-		return nil, &httpError{Status: http.StatusRequestEntityTooLarge, Message: "masking request body exceeds configured limit"}
+	if r.ContentLength > mask.MaxBodyBytes {
+		return spoolBody(r, cfg)
 	}
+	limit := min(cfg.MaxBodyBytes, int64(mask.MaxBodyBytes))
 	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read masking request body: %w", err)
 	}
 	if int64(len(data)) > limit {
-		return nil, &httpError{Status: http.StatusRequestEntityTooLarge, Message: "masking request body exceeds configured limit"}
+		request := r.Clone(r.Context())
+		request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), r.Body))
+		return spoolBody(request, cfg)
 	}
 	return &spooledBody{data: data, size: int64(len(data))}, nil
 }
 
-func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spooledBody, selected *mask.Request) (*spooledBody, *mask.Exchange, int) {
+type maskOutput struct{ header http.Header }
+
+func (w *maskOutput) Header() http.Header            { return w.header }
+func (w *maskOutput) WriteHeader(int)                {}
+func (w *maskOutput) Write(data []byte) (int, error) { return len(data), nil }
+
+func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spooledBody, selected *mask.Request) (out *spooledBody, exchange *mask.Exchange) {
+	out = body
+	defer func() {
+		if recover() != nil {
+			out, exchange = body, nil
+			selected.RecordBypass(r, "processing_failure")
+		}
+	}()
+	if body != nil && body.size > mask.MaxBodyBytes {
+		selected.RecordBypass(r, "processing_limit")
+		return
+	}
 	request := r.Clone(r.Context())
 	request.Body = http.NoBody
 	if body != nil {
 		request.Body = io.NopCloser(bytes.NewReader(body.data))
-		if body.path != "" {
-			file, err := os.Open(body.path)
-			if err != nil {
-				sendJSONError(w, 500, "unable to inspect request body", 0)
-				return nil, nil, 500
-			}
-			defer file.Close()
-			request.Body = file
-		}
 	}
-	data, exchange, status := selected.Prepare(w, request, p.cfg.MaxBodyBytes)
-	if status != 0 || r.Method != http.MethodPost {
-		return body, exchange, status
+	capture := &maskOutput{header: make(http.Header)}
+	data, next, status := selected.Prepare(capture, request, p.cfg.MaxBodyBytes)
+	if status != 0 || next == nil {
+		selected.RecordBypass(r, "unsupported_payload")
+		return
 	}
-	return &spooledBody{data: data, size: int64(len(data))}, exchange, 0
+	for key, values := range capture.header {
+		w.Header()[key] = values
+	}
+	exchange = next
+	if r.Method == http.MethodPost {
+		out = &spooledBody{data: data, size: int64(len(data))}
+	}
+	return
 }
 
 func runMaskCommand() (bool, error) {
@@ -106,7 +125,7 @@ func runMaskCommand() (bool, error) {
 		return true, fmt.Errorf("invalid command arguments")
 	}
 	if *health {
-		cfg, err := loadConfig()
+		cfg, err := loadConfigMode(true)
 		if err != nil {
 			return true, err
 		}
@@ -125,7 +144,7 @@ func runMaskCommand() (bool, error) {
 		return true, nil
 	}
 	if *check {
-		if _, err := loadConfig(); err != nil {
+		if _, err := loadConfigMode(true); err != nil {
 			return true, err
 		}
 		fmt.Println("configuration valid")

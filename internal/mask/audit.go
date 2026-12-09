@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,14 +20,17 @@ type auditEntry struct {
 	RequestID, Client, Protocol, Path, Action, Reason string
 	Status                                            int
 	Kinds                                             map[string]int
+	Matches                                           []auditMatch
+	MatchCount, Omitted                               int
+	omittedMask, omittedWarn                          int
 }
 
 type auditTrail struct {
-	mu              sync.Mutex
-	recent          [historySize]auditEntry
-	next, size      int
-	masked, blocked uint64
-	logger          *slog.Logger
+	mu                  sync.Mutex
+	recent              [historySize]auditEntry
+	next, size          int
+	masked, passthrough uint64
+	logger              *slog.Logger
 }
 
 func newAuditTrail() *auditTrail {
@@ -45,6 +48,7 @@ func newDecision(w http.ResponseWriter, v *vault, r route) auditEntry {
 }
 
 func (a *auditTrail) record(e auditEntry, action, reason string, status int, kinds map[string]int) {
+	e = e.withMatches(action)
 	e.Time = time.Now().UTC()
 	e.Action = action
 	e.Reason = reason
@@ -56,11 +60,11 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 	a.size = min(a.size+1, historySize)
 	if action == "masked" {
 		a.masked++
-	} else if action == "blocked" {
-		a.blocked++
+	} else if action == "passthrough" {
+		a.passthrough++
 	}
 	a.mu.Unlock()
-	attrs := []any{"event", "masking", "action", action, "reason", reason, "request_id", e.RequestID, "client", e.Client, "protocol", e.Protocol, "path", e.Path, "kinds", e.Kinds, "upstream_attempted", action == "masked" || action == "warned"}
+	attrs := []any{"event", "masking", "action", action, "reason", reason, "request_id", e.RequestID, "client", e.Client, "protocol", e.Protocol, "path", e.Path, "kinds", e.Kinds, "upstream_attempted", true}
 	if status != 0 {
 		attrs = append(attrs, "status", status)
 	}
@@ -68,46 +72,24 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 }
 
 type auditView struct {
-	Masked, Blocked uint64
-	Rows            []auditEntry
+	Enabled             bool
+	Scope               string
+	Masked, Passthrough uint64
+	Rows                []auditEntry
 }
 
 func (a *auditTrail) view() auditView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := auditView{Masked: a.masked, Blocked: a.blocked, Rows: make([]auditEntry, 0, a.size)}
+	out := auditView{Masked: a.masked, Passthrough: a.passthrough, Rows: make([]auditEntry, 0, a.size)}
 	for i := 0; i < a.size; i++ {
 		out.Rows = append(out.Rows, a.recent[(a.next-1-i+historySize)%historySize])
 	}
 	return out
 }
 
-func (g *processor) reject(w http.ResponseWriter, d auditEntry, x *pass, err error) int {
-	reason, status := "invalid_payload", 400
-	switch {
-	case errors.Is(err, modelUnavailable):
-		reason, status = "model_unavailable", 503
-	case errors.Is(err, blocked):
-		reason = "policy"
-	case errors.Is(err, opaqueBody):
-		reason = "attachment"
-	case errors.Is(err, signedBody):
-		reason = "signed_content"
-	case errors.Is(err, limitError):
-		reason = "processing_limit"
-	case errors.Is(err, sensitiveFieldName), errors.Is(err, sensitiveNumber):
-		reason = "structured_value"
-	}
-	kinds := x.counts
-	if x.blockKind != "" {
-		kinds = map[string]int{x.blockKind: 1}
-	}
-	g.audit.record(d, "blocked", reason, status, kinds)
-	problem(w, d.Protocol, status, err.Error())
-	return status
-}
-
 func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if !g.adminEnabled {
 		http.NotFound(w, r)
 		return
@@ -128,9 +110,19 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-	dashboardPage.Execute(w, g.audit.view())
+	view := g.audit.view()
+	view.Enabled = g.maskingEnabled
+	switch {
+	case g.allowKeys == nil || g.allowKeys["*"]:
+		view.Scope = "全部 Key"
+	case len(g.allowKeys) == 0:
+		view.Scope = "未选择 Key"
+	default:
+		view.Scope = fmt.Sprintf("%d 个 Key", len(g.allowKeys))
+	}
+	dashboardPage.Execute(w, view)
 }
 
 func (e auditEntry) description() string {
-	return map[string]string{"matches": "已脱敏", "warning": "仅提醒", "model_unavailable": "模型不可用", "policy": "策略拦截", "attachment": "附件拦截", "signed_content": "签名内容", "processing_limit": "处理上限", "structured_value": "结构化敏感值", "invalid_payload": "无效请求"}[e.Reason]
+	return map[string]string{"matches": "已脱敏", "warning": "仅提醒", "model_unavailable": "模型不可用，使用规则", "policy": "策略回退", "attachment": "附件透传", "signed_content": "签名内容", "processing_limit": "处理上限", "structured_value": "结构化敏感值", "invalid_payload": "无效请求", "processing_failure": "处理失败，已透传", "unsupported_payload": "未处理，已透传"}[e.Reason]
 }

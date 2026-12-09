@@ -7,7 +7,7 @@ cp config.example.toml config.toml
 ./cpa-guard -check-config
 ```
 
-文件存在时，以它为唯一的业务配置来源，不再读取旧 `mask.json`、`model-acl.toml` 或旧环境变量设置。`CONFIG_FILE` 可覆盖统一文件的路径。默认文件不存在时，继续使用原环境变量、JSON Mask 和独立 ACL 配置；显式路径缺失、损坏的符号链接、无效 TOML、未知字段或越界数值会阻止启动。
+文件存在时，以它为唯一的业务配置来源，不再读取旧 `mask.json`、`model-acl.toml` 或旧环境变量设置。`CONFIG_FILE` 可覆盖统一文件的路径。默认文件不存在时，继续使用原环境变量、JSON Mask 和独立 ACL 配置；显式路径缺失、损坏的符号链接、无效 TOML 或业务配置中的未知字段、越界数值会阻止启动。仅 Mask 的配置错误会停用脱敏并继续代理；安装器使用的 `-check-config` 仍会严格报错。
 
 相对文件路径以 `config.toml` 所在目录为基准。配置包含种子和 API Key，应设置为仅服务账户可读，例如所有者 `cliproxy:cliproxy`、权限 `0640`。
 
@@ -49,7 +49,7 @@ cache_directory = "models/astrlink-guard/cache"
 
 种子可用 `openssl rand -hex 32` 生成，已有部署应保留原种子。示例中的中文种子仅用于说明，部署时使用自己的随机值。
 
-`mask.allow_keys` 精确、区分大小写地匹配请求中的原始 CPA Key。支持 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key`，多个来源、缺失或查询参数凭据会被拒绝。CPA 继续验证 Key 的有效性。
+`mask.allow_keys` 精确、区分大小写地匹配请求中的原始 CPA Key。支持 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key`，多个来源、缺失、格式错误或查询参数凭据会跳过 Mask，由 guard 原有 ACL 和 CPA 处理。CPA 继续验证 Key 的有效性。
 
 | Mask Key 列表 | 行为 |
 | --- | --- |
@@ -58,7 +58,7 @@ cache_directory = "models/astrlink-guard/cache"
 | `["*"]` | 所有 Key 都进入 Mask |
 | 未设置 | 与旧版本一致，所有 Key 都进入 Mask |
 
-Mask 名单只选择是否脱敏，不授予模型访问权或重试权限。模型 ACL 仍可先拒绝请求。未选择的 Key 保留普通代理支持的接口、正文上限和响应格式，不受 Mask 的文本接口和 8 MiB 正文限制。
+Mask 名单只选择是否脱敏，不授予模型访问权或重试权限。模型 ACL 仍可先拒绝请求。所有请求均保留普通代理的可用性：Mask 不支持的接口、格式或超出 8 MiB 处理预算的正文继续原样转发，仍受 guard 原有 ACL 和正文上限约束。Mask 的模型故障或还原异常不会新增拒绝；旧 `block` 按替换处理，附件始终透传。
 
 新模板默认 `enabled = false`、`allow_keys = []`，启用时需要设置种子、目标 Key 和开关。
 

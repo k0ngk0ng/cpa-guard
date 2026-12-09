@@ -62,19 +62,19 @@ func TestAuditLogAndPage(t *testing.T) {
 	}
 	res.Body.Close()
 	id := res.Header.Get("X-Pagor-Request-Id")
-	if res.StatusCode != 400 || id == "" {
-		t.Fatal("blocked request lacks correlation ID", res.StatusCode)
+	if res.StatusCode != 200 || id == "" {
+		t.Fatal("forwarded request lacks correlation ID", res.StatusCode)
 	}
 	c["local_model"] = map[string]string{"directory": t.TempDir()}
 	saveSettings(t, f, c)
-	if n, _ := ask(t, f, "private request text", "client-b-test"); n != 503 {
+	if n, _ := ask(t, f, "private request text", "client-b-test"); n != 200 {
 		t.Fatal(n)
 	}
 	n, page := adminPage(t, f, "admin-test-password")
 	if n != 200 {
 		t.Fatal(n, page)
 	}
-	check(t, page, "脱敏", "拦截", "模型不可用", "DENIED", "TERM", "EMAIL", id)
+	check(t, page, "脱敏", "继续转发", "模型不可用", "DENIED", "TERM", "EMAIL", id)
 	raw, e := os.ReadFile(f.logPath)
 	if e != nil {
 		t.Fatal(e)
@@ -98,18 +98,21 @@ func TestAuditLogAndPage(t *testing.T) {
 	if r := rows[0]; r.Action != "masked" || r.Kinds["TERM"] != 2 || r.Kinds["EMAIL"] != 1 || !r.UpstreamAttempted {
 		t.Fatal(r)
 	}
-	if r := rows[1]; r.Action != "blocked" || r.Reason != "policy" || r.Kinds["DENIED"] != 1 || r.UpstreamAttempted || r.RequestID != id {
+	if r := rows[1]; r.Action != "masked" || r.Reason != "matches" || r.Kinds["DENIED"] != 1 || !r.UpstreamAttempted || r.RequestID != id {
 		t.Fatal(r)
 	}
-	if r := rows[2]; r.Reason != "model_unavailable" || r.Client == "" || r.Client == rows[0].Client || r.UpstreamAttempted {
+	if r := rows[2]; r.Reason != "model_unavailable" || r.Client == "" || r.Client == rows[0].Client || !r.UpstreamAttempted {
 		t.Fatal(r)
 	}
-	for _, v := range []string{term, email, "HOLD-945", "{{", "vendor-test-key", "client-a-test", "admin-test-password", "private request text"} {
+	for _, v := range []string{term, email, "HOLD-945", "vendor-test-key", "client-a-test", "admin-test-password", "private request text"} {
 		if strings.Contains(page+string(raw), v) {
 			t.Errorf("sensitive value in audit output: %q", v)
 		}
 	}
-	if f.requests.Load() != 2 {
+	if strings.Contains(string(raw), "{{") {
+		t.Fatal("placeholder persisted in logs")
+	}
+	if f.requests.Load() != 4 {
 		t.Fatal("incorrect upstream call count")
 	}
 	if dir := os.Getenv("PAGOR_MASK_TEST_ARTIFACTS"); dir != "" && !t.Failed() {

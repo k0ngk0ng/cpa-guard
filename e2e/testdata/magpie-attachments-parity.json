@@ -1,0 +1,278 @@
+{
+  "cases": [
+    {
+      "id": "chat-image",
+      "path": "/v1/chat/completions",
+      "policy": {
+        "words": [
+          "夜莺计划"
+        ]
+      },
+      "input": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "{{TERM_3oydaubi}} {{EMAIL_kc63kvxo}}"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,AA=="
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "responses-file",
+      "path": "/v1/responses",
+      "policy": {
+        "words": [
+          "夜莺计划"
+        ]
+      },
+      "input": {
+        "model": "alias",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "input_file",
+                "filename": "report.pdf",
+                "file_data": "data:application/pdf;base64,AA=="
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "model": "alias",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "{{TERM_3oydaubi}} {{EMAIL_kc63kvxo}}"
+              },
+              {
+                "type": "input_file",
+                "filename": "report.pdf",
+                "file_data": "data:application/pdf;base64,AA=="
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "model": "alias",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "input_file",
+                "filename": "report.pdf",
+                "file_data": "data:application/pdf;base64,AA=="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "anthropic-document",
+      "path": "/v1/messages",
+      "policy": {
+        "words": [
+          "夜莺计划"
+        ]
+      },
+      "input": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "document",
+                "source": {
+                  "type": "base64",
+                  "media_type": "application/pdf",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "{{TERM_3oydaubi}} {{EMAIL_kc63kvxo}}"
+              },
+              {
+                "type": "document",
+                "source": {
+                  "type": "base64",
+                  "media_type": "application/pdf",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "model": "alias",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "type": "document",
+                "source": {
+                  "type": "base64",
+                  "media_type": "application/pdf",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemini-image",
+      "path": "/v1beta/models/alias:generateContent",
+      "policy": {
+        "words": [
+          "夜莺计划"
+        ]
+      },
+      "input": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "inlineData": {
+                  "mimeType": "image/png",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "masked": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "{{TERM_3oydaubi}} {{EMAIL_kc63kvxo}}"
+              },
+              {
+                "inlineData": {
+                  "mimeType": "image/png",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "restored": {
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "夜莺计划 alice@quietfield.dev"
+              },
+              {
+                "inlineData": {
+                  "mimeType": "image/png",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "commit": "609e483ffcad985a6da6674ba3574c87e0ca1489"
+}

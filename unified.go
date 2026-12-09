@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,12 +58,14 @@ type unifiedConfig struct {
 	Mask      maskSettings        `toml:"mask"`
 }
 
-func loadConfig() (Config, error) {
+func loadConfig() (Config, error) { return loadConfigMode(false) }
+
+func loadConfigMode(strict bool) (Config, error) {
 	path := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
 	if path == "" {
 		path = defaultConfigFile
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
-			return loadLegacyConfig()
+			return loadLegacyConfigMode(strict)
 		} else if err != nil {
 			return Config{}, fmt.Errorf("unable to inspect config.toml")
 		}
@@ -75,20 +78,38 @@ func loadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg, document, err := parseUnified(raw, filepath.Dir(path))
+	cfg, document, err := parseUnifiedMode(raw, filepath.Dir(path), strict)
 	if err != nil {
 		return Config{}, err
 	}
+	decode := func(raw []byte) (mask.Config, error) {
+		_, latest, err := parseUnified(raw, filepath.Dir(path))
+		return latest.Mask.Config, err
+	}
 	if document.Mask.Enabled {
-		cfg.Mask, err = mask.LoadWith(path, func(raw []byte) (mask.Config, error) {
-			_, latest, err := parseUnified(raw, filepath.Dir(path))
-			return latest.Mask.Config, err
-		})
+		cfg.Mask, err = mask.LoadWith(path, decode)
+		if err != nil && !strict {
+			log.Print("mask configuration invalid; forwarding without masking")
+			err = nil
+		}
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MaskAdmin = cfg.Mask
+	if cfg.MaskAdmin == nil && (document.Mask.AdminKey != "" || document.Mask.AdminKeyEnv != "") {
+		cfg.MaskAdmin, err = mask.LoadDashboardWith(path, decode)
+		if err != nil && !strict {
+			log.Print("mask dashboard configuration invalid; dashboard unavailable")
+			err = nil
+		}
 	}
 	return cfg, err
 }
 
-func loadLegacyConfig() (Config, error) {
+func loadLegacyConfig() (Config, error) { return loadLegacyConfigMode(true) }
+
+func loadLegacyConfigMode(strict bool) (Config, error) {
 	acl, rules, retryKeys, err := loadACLConfig(strings.TrimSpace(os.Getenv("MODEL_ACL_FILE")))
 	if err != nil {
 		return Config{}, err
@@ -99,6 +120,11 @@ func loadLegacyConfig() (Config, error) {
 	}
 	cfg.ModelACL, cfg.ModelRules, cfg.RetryKeys = acl, rules, retryKeys
 	cfg.Mask, err = loadMaskConfig()
+	if err != nil && !strict {
+		log.Print("mask configuration invalid; forwarding without masking")
+		err = nil
+	}
+	cfg.MaskAdmin = cfg.Mask
 	return cfg, err
 }
 
@@ -154,13 +180,34 @@ func selectedKeys(keys []string, defined bool) (map[string]bool, error) {
 }
 
 func parseUnified(raw []byte, dir string) (Config, unifiedConfig, error) {
+	return parseUnifiedMode(raw, dir, true)
+}
+
+type unifiedEnvelope struct {
+	Guard     guardSettings       `toml:"guard"`
+	Retry     retrySettings       `toml:"retry"`
+	Models    modelRules          `toml:"models"`
+	LegacyACL map[string][]string `toml:"legacy_acl"`
+	Mask      toml.Primitive      `toml:"mask"`
+}
+
+func parseUnifiedMode(raw []byte, dir string, strict bool) (Config, unifiedConfig, error) {
 	var document unifiedConfig
 	if len(raw) > 1<<20 {
 		return Config{}, document, fmt.Errorf("config.toml exceeds its size limit")
 	}
-	metadata, err := toml.NewDecoder(bytes.NewReader(raw)).Decode(&document)
-	if err != nil || len(metadata.Undecoded()) != 0 {
-		return Config{}, document, fmt.Errorf("config.toml contains invalid TOML, types or unknown fields")
+	var envelope unifiedEnvelope
+	metadata, err := toml.NewDecoder(bytes.NewReader(raw)).Decode(&envelope)
+	if err != nil {
+		return Config{}, document, fmt.Errorf("config.toml contains invalid TOML or business types")
+	}
+	document.Guard, document.Retry, document.Models, document.LegacyACL = envelope.Guard, envelope.Retry, envelope.Models, envelope.LegacyACL
+	maskErr := metadata.PrimitiveDecode(envelope.Mask, &document.Mask)
+	for _, key := range metadata.Undecoded() {
+		if len(key) == 0 || key[0] != "mask" {
+			return Config{}, document, fmt.Errorf("config.toml contains unknown fields")
+		}
+		maskErr = fmt.Errorf("config.toml contains unknown mask fields")
 	}
 	values := configMap(document.Guard, document.Retry)
 	if metadata.IsDefined("retry", "retry_statuses") && len(document.Retry.Statuses) == 0 {
@@ -210,13 +257,20 @@ func parseUnified(raw []byte, dir string) (Config, unifiedConfig, error) {
 	}
 	maskKeysDefined := metadata.IsDefined("mask", "allow_keys")
 	if _, err := selectedKeys(document.Mask.AllowKeys, maskKeysDefined); err != nil {
-		return Config{}, document, err
+		maskErr = err
 	}
 	if maskKeysDefined && document.Mask.AllowKeys == nil {
 		document.Mask.AllowKeys = []string{}
 	}
 	if document.Mask.Enabled && document.Mask.Seed == "" && document.Mask.MaskKeyEnv == "" {
-		return Config{}, document, fmt.Errorf("mask.seed or mask.mask_key_env is required when masking is enabled")
+		maskErr = fmt.Errorf("mask.seed or mask.mask_key_env is required when masking is enabled")
+	}
+	if maskErr != nil {
+		if strict {
+			return Config{}, document, maskErr
+		}
+		log.Print("mask configuration invalid; forwarding without masking")
+		document.Mask = maskSettings{}
 	}
 	return cfg, document, nil
 }

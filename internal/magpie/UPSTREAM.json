@@ -203,6 +203,8 @@
     "Per-credential redactor state and buffered scoped SSE writer in internal/magpie/redact/engine.go; mutable memo state uses pointers.",
     "Standalone cache and scheduler runtime adapter in internal/magpie/pii/runtime.go.",
     "Original model Find renamed FindText; context and verified-asset adapters retained.",
-    "CoreML build constraints accept magpie_cpu for CPU-only parity and race tests."
+    "CoreML build constraints accept magpie_cpu for CPU-only parity and race tests.",
+    "Structured JSON secret replacements emit audit callbacks without changing masked output.",
+    "Scoped SSE writer recovers from transformation failures and bypasses restoration without losing buffered output."
   ]
 }

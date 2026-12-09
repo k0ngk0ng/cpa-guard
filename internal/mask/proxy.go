@@ -1,7 +1,7 @@
 package mask
 
 import (
-	"context"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -115,7 +115,6 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 type Exchange struct {
 	engine   *redact.Engine
 	protocol string
-	ctx      context.Context
 }
 
 func (s *Service) Prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes int64) ([]byte, *Exchange, int) {
@@ -166,39 +165,25 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 			n := 400
 			if errors.Is(err, limitError) {
 				n = 413
-				g.audit.record(d, "blocked", "processing_limit", 413, nil)
 			}
 			problem(w, p, n, "request body unavailable or too large")
 			return nil, nil, n
 		}
-		m, err := object(raw)
-		if err != nil {
+		if _, err := object(raw); err != nil {
 			problem(w, p, 400, err.Error())
 			return nil, nil, 400
-		}
-		if !g.policy.attachments && hasAttachments(m, false, false) {
-			return nil, nil, g.reject(w, d, x, opaqueBody)
 		}
 		options := g.policy.options
 		options.Route = "upstream"
 		options.MinScore = g.policy.threshold
-		options.Seen = func(hit redact.Hit) {
-			if hit.Action == redact.Block {
-				x.blockKind = hit.Kind
-			}
-			if hit.Action == redact.Warn {
-				x.warnings[hit.Kind]++
-			} else {
-				x.counts[hit.Kind]++
-			}
-		}
+		options.Seen = x.observe
 		w.Header().Set("X-Cpa-Guard-Mask-Model", "off")
 		if g.policy.model != nil && (options.Secrets || options.Personal) {
 			if texts := redact.ModelTextsJSON(raw); len(texts) > 0 {
 				results, state, e := g.policy.model.read(r.Context(), texts, g.policy.mode, g.policy.wait, g.policy.threshold)
 				w.Header().Set("X-Cpa-Guard-Mask-Model", state)
-				if e != nil {
-					return nil, nil, g.reject(w, d, x, e)
+				if e != nil || state == "unavailable" {
+					g.audit.record(d, "passthrough", "model_unavailable", 0, nil)
 				}
 				if results != nil {
 					options.NamesByModel = true
@@ -213,11 +198,10 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 			}
 		}
 		b, _ = v.engine.MaskJSON(raw, options)
-		if x.blockKind != "" {
-			return nil, nil, g.reject(w, d, x, blocked)
-		}
-		if len(b) > responseLimit || int64(len(b)) > maxBodyBytes {
-			return nil, nil, g.reject(w, d, x, limitError)
+		d.Matches, d.omittedMask, d.omittedWarn = x.matches, x.omittedMask, x.omittedWarn
+		if len(b) > responseLimit || int64(len(b)) > maxBodyBytes || !json.Valid(b) {
+			problem(w, p, 400, "mask processing unavailable")
+			return nil, nil, 400
 		}
 	}
 	if len(x.warnings) > 0 {
@@ -226,56 +210,82 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 	if len(x.counts) > 0 {
 		g.audit.record(d, "masked", "matches", 0, x.counts)
 	}
-	return b, &Exchange{engine: v.engine, protocol: p, ctx: r.Context()}, 0
+	return b, &Exchange{engine: v.engine, protocol: p}, 0
 }
 
 func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (int, error) {
-	p := exchange.protocol
-	w.Header().Del("Content-Length")
-	w.Header().Del("Content-Encoding")
-	w.Header().Del("ETag")
-	w.Header().Del("Content-MD5")
-	w.Header().Del("Digest")
-	w.Header().Set("Cache-Control", "no-store")
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		if retry := res.Header.Get("Retry-After"); retry != "" {
-			w.Header().Set("Retry-After", retry)
-		}
-		n := res.StatusCode
-		if n < 400 {
-			n = 502
-		}
-		problem(w, p, n, "upstream request failed")
-		return n, nil
+	status := res.StatusCode
+	copyOriginal := func() (int, error) {
+		w.WriteHeader(status)
+		_, err := io.Copy(responseFlusher{w}, res.Body)
+		return status, err
+	}
+	if status < 200 || status >= 300 {
+		return copyOriginal()
 	}
 	if enc := res.Header.Get("Content-Encoding"); enc != "" && !strings.EqualFold(enc, "identity") {
-		problem(w, p, 502, "unsupported upstream encoding")
-		return 502, nil
+		return copyOriginal()
 	}
 	ct, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if ct == "text/event-stream" {
-		w.Header().Set("Content-Type", ct)
+		clearTransformedHeaders(w.Header())
 		w.Header().Set("X-Accel-Buffering", "no")
-		w.WriteHeader(res.StatusCode)
-		e := relayEvents(w, res.Body, exchange.engine)
-		if e != nil && exchange.ctx.Err() == nil {
-			wire, _ := json.Marshal(errorBody(p, 502, "upstream stream interrupted"))
-			io.WriteString(w, "event: error\ndata: "+string(wire)+"\n\n")
+		w.WriteHeader(status)
+		return status, relayEvents(w, res.Body, exchange.engine)
+	}
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") || ct == "application/octet-stream" || ct == "application/pdf" {
+		return copyOriginal()
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
+	if len(raw) > responseLimit || err != nil {
+		w.WriteHeader(status)
+		if _, writeErr := w.Write(raw); writeErr != nil {
+			return status, writeErr
 		}
-		return res.StatusCode, e
+		if err != nil {
+			return status, err
+		}
+		_, err = io.Copy(responseFlusher{w}, res.Body)
+		return status, err
 	}
-	raw, e := bounded(res.Body, responseLimit)
-	if e != nil {
-		problem(w, p, 502, "upstream response unavailable or too large")
-		return 502, nil
+	out := raw
+	if json.Valid(raw) {
+		out = exchange.restore(raw)
 	}
-	if _, e = decode(raw); e != nil {
-		problem(w, p, 502, "invalid upstream JSON")
-		return 502, nil
+	if !bytes.Equal(raw, out) {
+		clearTransformedHeaders(w.Header())
 	}
-	out := exchange.engine.RestoreJSON(raw)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(res.StatusCode)
-	_, e = w.Write(out)
-	return res.StatusCode, e
+	w.WriteHeader(status)
+	_, err = w.Write(out)
+	return status, err
+}
+
+func (exchange *Exchange) restore(raw []byte) (out []byte) {
+	out = raw
+	defer func() {
+		if recover() != nil {
+			out = raw
+		}
+	}()
+	out = exchange.engine.RestoreJSON(raw)
+	if !json.Valid(out) {
+		out = raw
+	}
+	return
+}
+
+func clearTransformedHeaders(header http.Header) {
+	for _, name := range []string{"Content-Length", "ETag", "Content-MD5", "Digest"} {
+		header.Del(name)
+	}
+}
+
+type responseFlusher struct{ http.ResponseWriter }
+
+func (w responseFlusher) Write(data []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(data)
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	return n, err
 }

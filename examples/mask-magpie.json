@@ -5,7 +5,7 @@
     "whole_words": false,
     "rules": [],
     "allow": [],
-    "allow_attachments": false
+    "allow_attachments": true
   },
   "local_model": {
     "directory": "models/astrlink-guard",
