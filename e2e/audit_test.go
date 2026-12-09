@@ -74,7 +74,10 @@ func TestAuditLogAndPage(t *testing.T) {
 	if n != 200 {
 		t.Fatal(n, page)
 	}
-	check(t, page, "脱敏", "继续转发", "模型不可用", "DENIED", "TERM", "EMAIL", id)
+	check(t, page, "脱敏", "继续转发", "DENIED", "TERM", "EMAIL", id)
+	if strings.Contains(page, "模型不可用") {
+		t.Fatal("model diagnostic without confirmed matches appeared in dashboard")
+	}
 	raw, e := os.ReadFile(f.logPath)
 	if e != nil {
 		t.Fatal(e)

@@ -26,11 +26,11 @@ type auditEntry struct {
 }
 
 type auditTrail struct {
-	mu                  sync.Mutex
-	recent              [historySize]auditEntry
-	next, size          int
-	masked, passthrough uint64
-	logger              *slog.Logger
+	mu             sync.Mutex
+	recent         [historySize]auditEntry
+	next, size     int
+	masked, warned uint64
+	logger         *slog.Logger
 }
 
 func newAuditTrail() *auditTrail {
@@ -54,16 +54,18 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 	e.Reason = reason
 	e.Status = status
 	e.Kinds = kinds
-	a.mu.Lock()
-	a.recent[a.next] = e
-	a.next = (a.next + 1) % historySize
-	a.size = min(a.size+1, historySize)
-	if action == "masked" {
-		a.masked++
-	} else if action == "passthrough" {
-		a.passthrough++
+	if e.MatchCount > 0 {
+		a.mu.Lock()
+		a.recent[a.next] = e
+		a.next = (a.next + 1) % historySize
+		a.size = min(a.size+1, historySize)
+		if action == "masked" {
+			a.masked++
+		} else if action == "warned" {
+			a.warned++
+		}
+		a.mu.Unlock()
 	}
-	a.mu.Unlock()
 	attrs := []any{"event", "masking", "action", action, "reason", reason, "request_id", e.RequestID, "client", e.Client, "protocol", e.Protocol, "path", e.Path, "kinds", e.Kinds, "upstream_attempted", true}
 	if status != 0 {
 		attrs = append(attrs, "status", status)
@@ -72,16 +74,16 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 }
 
 type auditView struct {
-	Enabled             bool
-	Scope               string
-	Masked, Passthrough uint64
-	Rows                []auditEntry
+	Enabled        bool
+	Scope          string
+	Masked, Warned uint64
+	Rows           []auditEntry
 }
 
 func (a *auditTrail) view() auditView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := auditView{Masked: a.masked, Passthrough: a.passthrough, Rows: make([]auditEntry, 0, a.size)}
+	out := auditView{Masked: a.masked, Warned: a.warned, Rows: make([]auditEntry, 0, a.size)}
 	for i := 0; i < a.size; i++ {
 		out.Rows = append(out.Rows, a.recent[(a.next-1-i+historySize)%historySize])
 	}
