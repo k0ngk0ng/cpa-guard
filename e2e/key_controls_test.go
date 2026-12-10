@@ -1,0 +1,205 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type keyItem struct {
+	ID, MaskedKey, Label string
+	Enabled              bool
+	RPM, Concurrency     int
+}
+
+func listedKeys(t *testing.T, f *fixture) ([]keyItem, string) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", f.url+"/guard/keys", nil)
+	req.SetBasicAuth("admin", "admin-test-password")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var reply struct {
+		Items     []keyItem
+		CSRFToken string
+	}
+	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&reply) != nil {
+		t.Fatal("key management unavailable", res.StatusCode)
+	}
+	return reply.Items, reply.CSRFToken
+}
+
+func saveKey(t *testing.T, f *fixture, item keyItem, token string) int {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"id": item.ID, "enabled": item.Enabled, "rpm": item.RPM, "concurrency": item.Concurrency, "label": item.Label})
+	req, _ := http.NewRequest("POST", f.url+"/guard/keys", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Guard-CSRF", token)
+	req.SetBasicAuth("admin", "admin-test-password")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func TestGuardKeyControlsDisableEnableAndRPM(t *testing.T) {
+	const key = "key-control-original-94531"
+	f := start(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"ok":true}`) })
+	monitored(t, f)
+	if n, _ := ask(t, f, "hello", key); n != 200 {
+		t.Fatal(n)
+	}
+	items, token := listedKeys(t, f)
+	if len(items) != 1 || len(items[0].ID) != 64 || !items[0].Enabled || strings.Contains(items[0].MaskedKey, key) {
+		t.Fatal("key identity or defaults incorrect", items)
+	}
+	item := items[0]
+	item.Enabled = false
+	if n := saveKey(t, f, item, ""); n != 403 {
+		t.Fatal("key mutation lacks CSRF protection", n)
+	}
+	unchanged, _ := listedKeys(t, f)
+	if !unchanged[0].Enabled {
+		t.Fatal("failed CSRF check changed policy")
+	}
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal(n)
+	}
+	if n, _ := ask(t, f, "hello", key); n != 403 || f.requests.Load() != 1 {
+		t.Fatal("disabled key reached upstream", n)
+	}
+	for _, query := range []bool{false, true} {
+		address := f.url + "/v1/responses"
+		if query {
+			address += "?key=" + key
+		}
+		req, _ := http.NewRequest("POST", address, strings.NewReader(`{"input":"hello"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+key)
+		if !query {
+			req.Header.Set("X-Api-Key", key)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if res.StatusCode != 401 || f.requests.Load() != 1 {
+			t.Fatal("ambiguous credentials bypassed disabled key", res.StatusCode)
+		}
+	}
+	item.Enabled = true
+	item.RPM = 2
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal(n)
+	}
+	for range 2 {
+		if n, _ := ask(t, f, "hello", key); n != 200 {
+			t.Fatal("RPM blocked permitted traffic", n)
+		}
+	}
+	if n, _ := ask(t, f, "hello", key); n != 429 || f.requests.Load() != 3 {
+		t.Fatal("RPM limit did not reject excess traffic", n)
+	}
+	if n, _ := ask(t, f, "hello", "different-key-94531"); n != 200 {
+		t.Fatal("limit leaked across keys", n)
+	}
+	item.RPM = 0
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal(n)
+	}
+	if n, _ := ask(t, f, "hello", key); n != 200 {
+		t.Fatal("zero RPM did not restore unlimited traffic", n)
+	}
+	state := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml")
+	raw, err := os.ReadFile(state)
+	if err != nil || strings.Contains(string(raw), key) || !strings.Contains(string(raw), item.ID) {
+		t.Fatal("key state missing or stores original credentials", err)
+	}
+}
+
+func TestGuardKeyConcurrencyReleasesAfterStream(t *testing.T) {
+	const key = "concurrency-key-94531"
+	arrived, resume := make(chan struct{}, 1), make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(resume) }) }
+	defer release()
+	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+		body := received(r)
+		if strings.Contains(body, "hold-open") {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {}\n\n")
+			w.(http.Flusher).Flush()
+			arrived <- struct{}{}
+			<-resume
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})
+	monitored(t, f)
+	if n, _ := ask(t, f, "hello", key); n != 200 {
+		t.Fatal(n)
+	}
+	items, token := listedKeys(t, f)
+	item := items[0]
+	item.Concurrency = 1
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal(n)
+	}
+	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"input":"hold-open","stream":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	select {
+	case <-arrived:
+	case <-time.After(time.Second):
+		t.Fatal("stream never arrived")
+	}
+	if n, _ := ask(t, f, "hello", key); n != 429 {
+		release()
+		t.Fatal("concurrency did not cover active stream", n)
+	}
+	release()
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	if n, _ := ask(t, f, "hello", key); n != 200 {
+		t.Fatal("concurrency slot leaked", n)
+	}
+}
+
+func TestGuardKeyDisabledStateSurvivesNewProcess(t *testing.T) {
+	const key = "persistent-key-94531"
+	f := start(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) })
+	monitored(t, f)
+	ask(t, f, "hello", key)
+	items, token := listedKeys(t, f)
+	item := items[0]
+	item.Enabled = false
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal(n)
+	}
+	state := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml")
+	other := startGuardAt(t, func(w http.ResponseWriter, r *http.Request) { t.Error("disabled persistent key reached upstream") }, true, "", "", "GUARD_KEY_STATE_FILE="+state)
+	if n, _ := ask(t, other, "hello", key); n != 403 || other.requests.Load() != 0 {
+		t.Fatal("restart forgot disabled key", n)
+	}
+}

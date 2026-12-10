@@ -135,11 +135,17 @@ func (policy *modelPolicy) authorize(r *http.Request, body *spooledBody) *httpEr
 	}
 	denied := &httpError{403, "model or endpoint is not allowed for this API key"}
 
-	if r.URL.RawQuery != "" || r.URL.RawPath != "" {
+	if r.URL.RawPath != "" {
 		return denied
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+		if !modelListQueryAllowed(r) {
+			return denied
+		}
 		return nil
+	}
+	if r.URL.RawQuery != "" {
+		return denied
 	}
 	if r.Method != http.MethodPost {
 		return denied

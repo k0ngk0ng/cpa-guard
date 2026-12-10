@@ -18,6 +18,7 @@ import (
 const defaultConfigFile = "config.toml"
 
 type guardSettings struct {
+	KeyStateFile    *string `toml:"key_state_file,omitempty" env:"GUARD_KEY_STATE_FILE"`
 	AppPort         *int    `toml:"app_port,omitempty" env:"APP_PORT"`
 	ListenAddr      *string `toml:"listen_addr,omitempty" env:"LISTEN_ADDR"`
 	UpstreamURL     *string `toml:"upstream_url,omitempty" env:"UPSTREAM_URL"`
@@ -61,6 +62,15 @@ type unifiedConfig struct {
 func loadConfig() (Config, error) { return loadConfigMode(false) }
 
 func loadConfigMode(strict bool) (Config, error) {
+	cfg, err := loadConfigDocument(strict)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.KeyControls, err = mask.LoadKeyControls(cfg.KeyStateFile)
+	return cfg, err
+}
+
+func loadConfigDocument(strict bool) (Config, error) {
 	path := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
 	if path == "" {
 		path = defaultConfigFile
@@ -216,6 +226,9 @@ func parseUnifiedMode(raw []byte, dir string, strict bool) (Config, unifiedConfi
 	cfg, err := loadProxyConfig(func(name string) string { return values[name] })
 	if err != nil {
 		return Config{}, document, err
+	}
+	if !filepath.IsAbs(cfg.KeyStateFile) {
+		cfg.KeyStateFile = filepath.Join(dir, cfg.KeyStateFile)
 	}
 	if !filepath.IsAbs(cfg.BodyDir) {
 		cfg.BodyDir = filepath.Join(dir, cfg.BodyDir)

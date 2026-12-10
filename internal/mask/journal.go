@@ -10,8 +10,8 @@ import (
 const journalSize = 1000
 
 type RequestIdentity struct {
-	ID, Method, Path, APIKey, RemoteIP string
-	ReceivedAt                         time.Time
+	ID, Method, Path, APIKey, RemoteIP, KeyID string
+	ReceivedAt                                time.Time
 }
 
 type Journal struct {
@@ -32,7 +32,7 @@ type requestRecordKey struct{}
 func NewJournal() *Journal { return &Journal{byID: make(map[string]*RequestRecord)} }
 
 func (journal *Journal) Begin(identity RequestIdentity) *RequestRecord {
-	record := &RequestRecord{entry: auditEntry{RequestID: identity.ID, Method: identity.Method, Path: identity.Path, APIKey: identity.APIKey, RemoteIP: identity.RemoteIP, Time: identity.ReceivedAt}}
+	record := &RequestRecord{entry: auditEntry{RequestID: identity.ID, Method: identity.Method, Path: identity.Path, APIKey: identity.APIKey, KeyID: identity.KeyID, RemoteIP: identity.RemoteIP, Time: identity.ReceivedAt}}
 	journal.mu.Lock()
 	if old := journal.recent[journal.next]; old != nil {
 		delete(journal.byID, old.entry.RequestID)
@@ -229,4 +229,11 @@ func clock(value time.Time) string {
 		return "—"
 	}
 	return value.UTC().Format("15:04:05.000")
+}
+
+func shortClock(value time.Time) string {
+	if value.IsZero() {
+		return "—"
+	}
+	return value.UTC().Format("01-02 15:04:05")
 }

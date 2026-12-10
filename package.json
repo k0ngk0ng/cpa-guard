@@ -1,0 +1,11 @@
+{
+  "name": "cpa-guard-web-checks",
+  "private": true,
+  "scripts": {
+    "lint:web": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0"
+  }
+}

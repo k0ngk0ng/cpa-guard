@@ -36,7 +36,7 @@ func TestAuditDashboardOmitsRequestsWithoutConfirmedMatches(t *testing.T) {
 				t.Fatal("dashboard filtering changed request delivery", n, len(out))
 			}
 			n, page := adminPage(t, f, "admin-test-password", "masked")
-			if n != 200 || strings.Contains(page, "<details") || len(detailRows(t, page)) != 0 || !strings.Contains(page, "尚无脱敏记录") {
+			if n != 200 || strings.Contains(page, `<tr data-request-id="`) || len(detailRows(t, page)) != 0 || !strings.Contains(page, "尚无脱敏记录") {
 				t.Fatal("request without confirmed matches appeared in dashboard", n)
 			}
 			if strings.Contains(page, "回退透传事件") || strings.Contains(page, "未处理，已透传") {
@@ -75,7 +75,7 @@ func TestAuditUnmatchedTrafficDoesNotEvictConfirmedMatches(t *testing.T) {
 	}
 	_, after := adminPage(t, f, "admin-test-password", "masked")
 	rows := detailRows(t, after)
-	if len(rows) != 1 || rows[0] != matched[0] || strings.Count(after, "<details") != 1 {
+	if len(rows) != 1 || rows[0] != matched[0] || strings.Count(after, `<tr data-request-id="`) != 1 {
 		t.Fatal("unmatched traffic evicted or obscured the confirmed match", len(rows))
 	}
 	config["policy"].(map[string]any)["actions"] = map[string]string{"TERM": "warn"}

@@ -122,3 +122,5 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 回退到 0.2.x 前，需要恢复对应的 `.env`、模型 ACL 和 Mask JSON。0.2.x 不读取 `config.toml`；如果旧文件丢失，旧安装器可能生成默认 `.env`，导致重试预算和权限规则与原部署不同。保留旧文件和备份，直到确认回退路径可用。
 
 统一请求页面为 `/guard/`，沿用现有 `[mask] admin_key` 或 `admin_key_env` 的管理员认证，Mask 关闭时也可查看。无需为刷新、分页、耗时或 usage 链接增加配置项；旧 `/admin/masking` 地址会跳转到新页面。
+
+Key 启用、RPM 和并发限制通过 `/guard/` 的 Key 管理维护，默认无限制。运行策略保存于同目录 `state/keys.toml`，无需修改现有配置；备份时同时保留该状态文件。可选 `[guard] key_state_file` 可指定其他持久路径。

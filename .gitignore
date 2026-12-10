@@ -15,3 +15,7 @@
 
 /mask.json
 /config.toml
+
+/node_modules/
+
+/state/

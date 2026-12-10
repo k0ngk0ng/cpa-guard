@@ -28,15 +28,15 @@ func TestGuardDashboardIncludesAllRequestsAndMaskFilter(t *testing.T) {
 	}
 	page := adminQuery(t, f, "")
 	check(t, page, "共 3 条", `name="filter"`, "全部请求", "403", "upstream request_id")
-	if strings.Count(page, "<details") != 3 {
+	if strings.Count(page, `<tr data-request-id="`) != 3 {
 		t.Fatal("guard journal did not include plain, masked and denied requests")
 	}
 	masked := adminQuery(t, f, "?filter=masked")
-	if strings.Count(masked, "<details") != 1 || len(detailRows(t, masked)) != 1 {
+	if strings.Count(masked, `<tr data-request-id="`) != 1 || len(detailRows(t, masked)) != 1 {
 		t.Fatal("mask filter did not select only transformed requests")
 	}
 	plain := adminQuery(t, f, "?filter=plain")
-	if strings.Count(plain, "<details") != 2 || len(detailRows(t, plain)) != 0 {
+	if strings.Count(plain, `<tr data-request-id="`) != 2 || len(detailRows(t, plain)) != 0 {
 		t.Fatal("plain filter did not include non-masked or denied requests")
 	}
 	if f.requests.Load() != 2 {
@@ -110,7 +110,7 @@ func TestGuardDashboardWorksWhenMaskIsDisabled(t *testing.T) {
 		t.Fatal(n)
 	}
 	page := adminQuery(t, f, "")
-	if strings.Count(page, "<details") != 1 || !strings.Contains(page, "共 1 条") {
+	if strings.Count(page, `<tr data-request-id="`) != 1 || !strings.Contains(page, "共 1 条") {
 		t.Fatal("guard journal depends on masking being enabled")
 	}
 }

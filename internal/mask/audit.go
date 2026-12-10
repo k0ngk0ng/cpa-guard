@@ -17,6 +17,7 @@ const historySize = 200
 const originalHistoryBytes = 32 << 20
 
 type auditEntry struct {
+	KeyID                                             string
 	Time                                              time.Time
 	RequestID, Client, Protocol, Path, Action, Reason string
 	Status                                            int
@@ -38,6 +39,7 @@ type auditEntry struct {
 }
 
 type auditTrail struct {
+	controls       *KeyControls
 	mu             sync.Mutex
 	recent         [historySize]auditEntry
 	next, size     int
@@ -105,18 +107,20 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 }
 
 type auditView struct {
-	Enabled        bool
-	Scope          string
-	Masked, Warned uint64
-	Rows           []auditEntry
-	Revealed       bool
-	OpenRequest    string
-	Page, PageSize int
-	Total, Pages   int
-	Refresh        int
-	Previous, Next string
-	Filter         string
-	Recorded       uint64
+	Enabled            bool
+	Scope              string
+	Masked, Warned     uint64
+	Rows               []auditEntry
+	Revealed           bool
+	OpenRequest        string
+	Page, PageSize     int
+	Total, Pages       int
+	Refresh            int
+	Previous, Next     string
+	Filter             string
+	Recorded           uint64
+	NewestID, OldestID string
+	HasMore            bool
 }
 
 func (a *auditTrail) view(reveal string, page, pageSize int, filter string) auditView {
@@ -173,6 +177,11 @@ func (a *auditTrail) view(reveal string, page, pageSize int, filter string) audi
 		}
 		out.Rows = append(out.Rows, entry)
 	}
+	if len(out.Rows) > 0 {
+		out.NewestID = out.Rows[0].RequestID
+		out.OldestID = out.Rows[len(out.Rows)-1].RequestID
+	}
+	out.HasMore = page*pageSize < len(filtered)
 	return out
 }
 
@@ -189,6 +198,24 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication required", 401)
 		return
 	}
+	if r.URL.Path == "/guard/app.js" && r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(dashboardScript)
+		return
+	}
+	if r.URL.Path == "/guard/keys" {
+		g.dashboardKeys(w, r)
+		return
+	}
+	if r.URL.Path == "/guard/data" {
+		g.dashboardData(w, r)
+		return
+	}
+	if r.URL.Path != "/guard/" {
+		http.NotFound(w, r)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", 405)
@@ -196,7 +223,7 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	reveal := ""
 	parameters := r.URL.Query()
 	if r.Method == http.MethodPost {
@@ -243,6 +270,14 @@ func (e auditEntry) description() string {
 	}
 	if !e.Completed {
 		return "处理中"
+	}
+	switch e.Outcome {
+	case "key_disabled":
+		return "Key 禁用"
+	case "key_rate_limited":
+		return "RPM 限速"
+	case "key_concurrency_limited":
+		return "并发限速"
 	}
 	if e.Outcome == "acl_rejected" {
 		return "ACL 拒绝"

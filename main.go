@@ -71,6 +71,8 @@ type Config struct {
 	RetryStatuses          map[int]struct{}
 	Mask                   *mask.Service
 	MaskAdmin              *mask.Service
+	KeyControls            *mask.KeyControls
+	KeyStateFile           string
 	ModelACL               modelACL
 	ModelRules             modelRules
 	RetryKeys              map[string]bool
@@ -187,6 +189,7 @@ func loadProxyConfig(values configValues) (Config, error) {
 		MetricsEnabled:         values.boolValue("METRICS_ENABLED", false),
 		BodyDir:                values.stringValue("BODY_DIR", os.TempDir()),
 		Debug:                  values.boolValue("DEBUG", false),
+		KeyStateFile:           values.stringValue("GUARD_KEY_STATE_FILE", "state/keys.toml"),
 		StreamRetryBufferBytes: streamRetryBuffer,
 		Retry429Enabled:        values.boolValue("RETRY_429_ENABLED", true),
 		RetryStatuses:          statuses,
@@ -431,7 +434,7 @@ func (p *Proxy) doAttempt(incoming *http.Request, body *spooledBody, attempt int
 		return attemptResult{err: err}
 	}
 	upstreamRequest.Header = cloneRequestHeaders(incoming.Header)
-	if p.cfg.ModelRules != nil && incoming.Method == http.MethodGet && incoming.URL.Path == "/v1/models" {
+	if (p.cfg.ModelRules != nil || p.cfg.ModelACL != nil) && incoming.Method == http.MethodGet && incoming.URL.Path == "/v1/models" {
 		upstreamRequest.Header.Set("Accept-Encoding", "identity")
 		upstreamRequest.Header.Del("If-None-Match")
 		upstreamRequest.Header.Del("If-Modified-Since")
@@ -679,11 +682,27 @@ func newProxy(cfg Config) *Proxy {
 			},
 		},
 	}
+	if proxy.cfg.KeyControls == nil {
+		proxy.cfg.KeyControls, _ = mask.LoadKeyControls("")
+	}
+	for key := range cfg.ModelACL {
+		proxy.cfg.KeyControls.Remember(key, maskAPIKey(key))
+	}
+	for _, rule := range cfg.ModelRules {
+		for _, key := range rule.AllowKeys {
+			proxy.cfg.KeyControls.Remember(key, maskAPIKey(key))
+		}
+	}
+	for key := range cfg.RetryKeys {
+		proxy.cfg.KeyControls.Remember(key, maskAPIKey(key))
+	}
 	if cfg.Mask != nil {
+		cfg.Mask.BindKeys(proxy.cfg.KeyControls)
 		cfg.Mask.BindJournal(proxy.journal)
 	}
 	if cfg.MaskAdmin != nil && cfg.MaskAdmin != cfg.Mask {
 		cfg.MaskAdmin.BindJournal(proxy.journal)
+		cfg.MaskAdmin.BindKeys(proxy.cfg.KeyControls)
 	}
 	if cfg.MaxInflight > 0 {
 		proxy.inflight = make(chan struct{}, cfg.MaxInflight)
@@ -745,7 +764,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		return
 	}
-	if r.URL.Path == "/guard/" {
+	if strings.HasPrefix(r.URL.Path, "/guard/") {
 		admin := p.cfg.MaskAdmin
 		if admin == nil {
 			admin = p.cfg.Mask
@@ -765,8 +784,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	requestID := newRequestID()
 	w.Header().Set("X-Cpa-Guard-Request-ID", requestID)
-	key, _ := requestAPIKey(r)
-	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), RemoteIP: r.RemoteAddr, ReceivedAt: start})
+	key, credentialError := requestAPIKey(r)
+	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), KeyID: mask.KeyID(key), RemoteIP: r.RemoteAddr, ReceivedAt: start})
 	r = r.WithContext(mask.WithRequestRecord(r.Context(), record))
 	w = record.Wrap(w)
 	policy, aclErr := p.cfg.authenticateACL(r)
@@ -774,6 +793,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendJSONError(w, aclErr.Status, aclErr.Message, 0)
 		p.metrics.recordStatus(aclErr.Status)
 		p.logRequest(requestID, r, aclErr.Status, 0, "acl_rejected", start)
+		return
+	}
+	if credentialError != nil && p.cfg.KeyControls.HasRuleForRequest(r) {
+		sendJSONError(w, http.StatusUnauthorized, "ambiguous key credentials", 0)
+		p.logRequest(requestID, r, http.StatusUnauthorized, 0, "key_credential_rejected", start)
 		return
 	}
 	var selectedMask *mask.Request
@@ -789,6 +813,17 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.release()
+	releaseKey, keyLimit := p.cfg.KeyControls.Acquire(key)
+	if keyLimit != nil {
+		if keyLimit.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(keyLimit.RetryAfter))
+		}
+		sendJSONError(w, keyLimit.Status, keyLimit.Message, 0)
+		p.metrics.recordStatus(keyLimit.Status)
+		p.logRequest(requestID, r, keyLimit.Status, 0, keyLimit.Outcome, start)
+		return
+	}
+	defer releaseKey()
 
 	var body *spooledBody
 	var err error
@@ -827,7 +862,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.logRequest(requestID, r, aclErr.Status, 0, "acl_rejected", start)
 			return
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" && policy.allow != nil && !policy.unrestricted() {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" && r.URL.RawQuery == "" && policy.allow != nil && !policy.unrestricted() {
 			policy.allow.writeModels(w)
 			p.metrics.recordStatus(http.StatusOK)
 			p.logRequest(requestID, r, http.StatusOK, 0, "acl_models", start)
@@ -898,9 +933,9 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		}
 
 		response := result.response
-		if p.cfg.ModelRules != nil && incoming.Method == http.MethodGet && incoming.URL.Path == "/v1/models" && (response.StatusCode >= 200 && response.StatusCode < 300 || response.StatusCode == http.StatusNotModified) {
+		if (p.cfg.ModelRules != nil || p.cfg.ModelACL != nil) && incoming.Method == http.MethodGet && incoming.URL.Path == "/v1/models" && (response.StatusCode >= 200 && response.StatusCode < 300 || response.StatusCode == http.StatusNotModified) {
 			policy, policyErr := p.cfg.authenticateACL(incoming)
-			if policyErr != nil || filterModelList(response, policy, p.cfg.MaxBodyBytes) != nil {
+			if policyErr != nil || !policy.unrestricted() && filterModelList(response, policy, p.cfg.MaxBodyBytes) != nil {
 				result.release()
 				sendJSONError(w, http.StatusBadGateway, "unable to filter upstream model list", attempt)
 				return http.StatusBadGateway, attempt, "model_list_error"

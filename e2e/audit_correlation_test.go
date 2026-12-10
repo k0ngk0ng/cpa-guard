@@ -115,7 +115,7 @@ func TestAuditCorrelatesEveryCPARetry(t *testing.T) {
 			}
 			_, page := adminPage(t, f, "admin-test-password")
 			check(t, page, cpaRow(1, cpaRequestOne), cpaRow(2, cpaRequestTwo))
-			if strings.Count(page, "data-cpa-attempt=") != 2 || strings.Count(page, "<details") != 1 {
+			if strings.Count(page, "data-cpa-attempt=") != 2 || strings.Count(page, `<tr data-request-id="`) != 1 {
 				t.Fatal("retry IDs were lost or created duplicate masking events")
 			}
 			if directory := os.Getenv("PAGOR_MASK_TEST_ARTIFACTS"); directory != "" && !stream && !t.Failed() {

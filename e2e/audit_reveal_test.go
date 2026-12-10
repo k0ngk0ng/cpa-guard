@@ -70,7 +70,7 @@ func TestAuditOriginalValueRequiresExplicitAdministratorReveal(t *testing.T) {
 				t.Fatal("revealed page can cache, leak, or automatically hide the value")
 			}
 			_, hidden := adminPage(t, f, "admin-test-password")
-			if strings.Contains(hidden, "CONFIDENTIAL-VALUE-94531") || !strings.Contains(hidden, `http-equiv="refresh"`) {
+			if strings.Contains(hidden, "CONFIDENTIAL-VALUE-94531") || !strings.Contains(hidden, `/guard/app.js`) {
 				t.Fatal("hiding did not restore masked defaults and refresh")
 			}
 			logs, err := os.ReadFile(f.logPath)

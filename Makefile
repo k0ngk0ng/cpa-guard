@@ -9,13 +9,17 @@ export GOENV := off
 export GOWORK := off
 export GOTOOLCHAIN := auto
 export GOFLAGS := -mod=readonly
+export NPM_CONFIG_CACHE := $(CURDIR)/.work/npm
 
 .PHONY: prepare build lint test test-e2e model test-model package-model
 prepare:
 	mkdir -p "$(TMPDIR)" "$(GOCACHE)" "$(GOPATH)" "$(GOMODCACHE)" "$(XDG_CONFIG_HOME)" artifacts bin
 build: prepare
 	CGO_ENABLED=0 go build -trimpath -o bin/cpa-guard .
-lint: prepare
+node_modules/.package-lock.json: package.json package-lock.json
+	npm ci --ignore-scripts --no-audit --no-fund
+lint: prepare node_modules/.package-lock.json
+	npm run lint:web
 	go run ./internal/lint
 	go vet ./...
 test: prepare
@@ -40,5 +44,5 @@ test-model-race: prepare
 
 .PHONY: test-admin-ui
 test-admin-ui: prepare
-	go build -race -o bin/cpa-guard-test .
-	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" CPA_GUARD_TEST_BROWSER=agent-browser AGENT_BROWSER_SOCKET_DIR="$(CURDIR)/.work/ab" AGENT_BROWSER_NO_VERSION_CHECK=1 go test -race -count=1 -run '^TestAuditBrowser' -json ./e2e > artifacts/admin-ui.jsonl || { cat artifacts/admin-ui.jsonl; exit 1; }
+	go build -race -o bin/cpa-guard-ui-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-ui-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" CPA_GUARD_TEST_BROWSER=agent-browser AGENT_BROWSER_SOCKET_DIR="$(CURDIR)/.work/ab" AGENT_BROWSER_NO_VERSION_CHECK=1 go test -race -count=1 -run '^TestAuditBrowser' -json ./e2e > artifacts/admin-ui.jsonl || { cat artifacts/admin-ui.jsonl; exit 1; }

@@ -116,7 +116,7 @@ func run() error {
 			return e
 		}
 		if d.IsDir() {
-			if path != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "bin" || d.Name() == "artifacts" || d.Name() == "models" || d.Name() == "dist") {
+			if path != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "bin" || d.Name() == "artifacts" || d.Name() == "models" || d.Name() == "dist" || d.Name() == "node_modules") {
 				return filepath.SkipDir
 			}
 			return nil

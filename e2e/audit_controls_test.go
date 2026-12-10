@@ -42,19 +42,19 @@ func TestAuditDashboardPaginationRefreshAndUsageLinks(t *testing.T) {
 		}
 	}
 	page := adminQuery(t, f, "")
-	check(t, page, "手动刷新", `name="refresh"`, `name="page_size"`, "共 117 条", "第 1 / 2 页", `http-equiv="refresh" content="10"`)
-	if strings.Count(page, "<details") != 100 || !strings.Contains(page, idFor(117)) || strings.Contains(page, idFor(17)) || strings.Contains(page, "<details open") {
+	check(t, page, "手动刷新", `name="refresh"`, `name="page_size"`, "共 117 条", "第 1 / 2 页", `data-refresh="10"`)
+	if strings.Count(page, `<tr data-request-id="`) != 100 || !strings.Contains(page, idFor(117)) || strings.Contains(page, idFor(17)) || strings.Contains(page, "<details open") {
 		t.Fatal("default pagination or compact collapsed rows are incorrect")
 	}
 	check(t, page, `/usage/events?range=all&amp;request_id=`+idFor(117))
 	second := adminQuery(t, f, "?page=2&page_size=100&refresh=30")
-	check(t, second, "第 2 / 2 页", `http-equiv="refresh" content="30"`, idFor(1), `name="page" value="2"`)
-	if strings.Count(second, "<details") != 17 || strings.Contains(second, idFor(18)) {
+	check(t, second, "第 2 / 2 页", `data-refresh="30"`, idFor(1), `name="page" value="2"`)
+	if strings.Count(second, `<tr data-request-id="`) != 17 || strings.Contains(second, idFor(18)) {
 		t.Fatal("second page contains the wrong history window")
 	}
 	stopped := adminQuery(t, f, "?page_size=50&refresh=0")
 	check(t, stopped, "第 1 / 3 页", `name="page_size"`, `value="50" selected`)
-	if strings.Contains(stopped, `http-equiv="refresh"`) || strings.Count(stopped, "<details") != 50 {
+	if strings.Contains(stopped, `http-equiv="refresh"`) || strings.Count(stopped, `<tr data-request-id="`) != 50 {
 		t.Fatal("auto-refresh disable or page-size selection failed")
 	}
 	clamped := adminQuery(t, f, "?page=999&page_size=100")
@@ -74,7 +74,7 @@ func TestAuditDashboardPaginationRefreshAndUsageLinks(t *testing.T) {
 	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	visible := string(body)
-	if err != nil || res.StatusCode != 200 || strings.Count(visible, "<details") != 17 || strings.Contains(visible, `http-equiv="refresh"`) {
+	if err != nil || res.StatusCode != 200 || strings.Count(visible, `<tr data-request-id="`) != 17 || strings.Contains(visible, `http-equiv="refresh"`) {
 		t.Fatal("reveal lost pagination or resumed auto-refresh", res.StatusCode, err)
 	}
 	check(t, visible, "第 2 / 2 页", "隐藏完整原值", `name="refresh" value="30"`)

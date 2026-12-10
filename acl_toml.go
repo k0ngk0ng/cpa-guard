@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,27 +147,19 @@ func filterModelList(response *http.Response, policy *modelPolicy, limit int64) 
 	if err != nil {
 		return err
 	}
-	var models []json.RawMessage
-	if err := json.Unmarshal(envelope["data"], &models); err != nil || models == nil {
+	found := false
+	for _, name := range []string{"data", "models"} {
+		if raw, exists := envelope[name]; exists {
+			found = true
+			filtered, err := filterCatalogEntries(raw, policy)
+			if err != nil {
+				return err
+			}
+			envelope[name] = filtered
+		}
+	}
+	if !found {
 		return fmt.Errorf("invalid model list")
-	}
-	filtered := make([]json.RawMessage, 0, len(models))
-	for _, entry := range models {
-		fields, err := uniqueObject(bytes.NewReader(entry))
-		if err != nil {
-			return err
-		}
-		var id string
-		if err := json.Unmarshal(fields["id"], &id); err != nil || id == "" {
-			return fmt.Errorf("invalid model id")
-		}
-		if policy.permits(id) {
-			filtered = append(filtered, entry)
-		}
-	}
-	envelope["data"], err = json.Marshal(filtered)
-	if err != nil {
-		return err
 	}
 	output, err := json.Marshal(envelope)
 	if err != nil {
@@ -180,4 +173,53 @@ func filterModelList(response *http.Response, policy *modelPolicy, limit int64) 
 	response.Header.Set("Content-Type", "application/json")
 	response.Header.Set("Cache-Control", "private, no-store")
 	return nil
+}
+
+func modelListQueryAllowed(r *http.Request) bool {
+	if r.URL.RawQuery == "" {
+		return true
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	values := query["client_version"]
+	if err != nil || len(query) != 1 || len(values) != 1 || len(values[0]) > 128 {
+		return false
+	}
+	for _, c := range values[0] {
+		if c < 32 || c > 126 {
+			return false
+		}
+	}
+	return true
+}
+
+func filterCatalogEntries(raw json.RawMessage, policy *modelPolicy) (json.RawMessage, error) {
+	var models []json.RawMessage
+	if err := json.Unmarshal(raw, &models); err != nil || models == nil {
+		return nil, fmt.Errorf("invalid model list")
+	}
+	filtered := make([]json.RawMessage, 0, len(models))
+	for _, entry := range models {
+		fields, err := uniqueObject(bytes.NewReader(entry))
+		if err != nil {
+			return nil, err
+		}
+		identified, allowed := false, true
+		for _, field := range []string{"id", "slug"} {
+			if value, exists := fields[field]; exists {
+				var id string
+				if json.Unmarshal(value, &id) != nil || id == "" {
+					return nil, fmt.Errorf("invalid model id")
+				}
+				identified = true
+				allowed = allowed && policy.permits(id)
+			}
+		}
+		if !identified {
+			return nil, fmt.Errorf("invalid model id")
+		}
+		if allowed {
+			filtered = append(filtered, entry)
+		}
+	}
+	return json.Marshal(filtered)
 }
