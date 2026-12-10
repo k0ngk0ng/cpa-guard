@@ -35,7 +35,7 @@ func TestAuditDashboardOmitsRequestsWithoutConfirmedMatches(t *testing.T) {
 			if n, out := send(t, f, tc.path, tc.body, "Authorization", "Bearer visibility-test-key"); n != 200 || out != tc.body || f.requests.Load() != 1 {
 				t.Fatal("dashboard filtering changed request delivery", n, len(out))
 			}
-			n, page := adminPage(t, f, "admin-test-password")
+			n, page := adminPage(t, f, "admin-test-password", "masked")
 			if n != 200 || strings.Contains(page, "<details") || len(detailRows(t, page)) != 0 || !strings.Contains(page, "尚无脱敏记录") {
 				t.Fatal("request without confirmed matches appeared in dashboard", n)
 			}
@@ -63,7 +63,7 @@ func TestAuditUnmatchedTrafficDoesNotEvictConfirmedMatches(t *testing.T) {
 	if n, out := ask(t, f, term, "visibility-test-key"); n != 200 || !strings.Contains(out, term) {
 		t.Fatal("confirmed match did not complete forwarding", n)
 	}
-	_, before := adminPage(t, f, "admin-test-password")
+	_, before := adminPage(t, f, "admin-test-password", "masked")
 	matched := detailRows(t, before)
 	if len(matched) != 1 {
 		t.Fatal("missing initial match")
@@ -73,7 +73,7 @@ func TestAuditUnmatchedTrafficDoesNotEvictConfirmedMatches(t *testing.T) {
 			t.Fatal("ordinary passthrough was interrupted", n)
 		}
 	}
-	_, after := adminPage(t, f, "admin-test-password")
+	_, after := adminPage(t, f, "admin-test-password", "masked")
 	rows := detailRows(t, after)
 	if len(rows) != 1 || rows[0] != matched[0] || strings.Count(after, "<details") != 1 {
 		t.Fatal("unmatched traffic evicted or obscured the confirmed match", len(rows))
@@ -85,7 +85,7 @@ func TestAuditUnmatchedTrafficDoesNotEvictConfirmedMatches(t *testing.T) {
 	}
 	_, page := adminPage(t, f, "admin-test-password")
 	rows = detailRows(t, page)
-	if len(rows) != 2 || rows[0].kind != "TERM" || rows[0].replacement != "未替换" || rows[1] != matched[0] {
+	if len(rows) != 1 || rows[0].kind != "TERM" || rows[0].replacement != "未替换" {
 		t.Fatal("warn-only confirmed match was hidden", len(rows))
 	}
 	check(t, page, "仅提醒请求", "<dd>1</dd>")

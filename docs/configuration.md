@@ -120,3 +120,5 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 新安装器在切换运行版本、服务定义及重启服务之前，先用目标二进制校验已有的 `config.toml`。配置无效或目标版本不支持统一配置时，安装中止，当前版本和服务定义保持原状。健康检查失败时返回非零状态，不再报告安装成功。
 
 回退到 0.2.x 前，需要恢复对应的 `.env`、模型 ACL 和 Mask JSON。0.2.x 不读取 `config.toml`；如果旧文件丢失，旧安装器可能生成默认 `.env`，导致重试预算和权限规则与原部署不同。保留旧文件和备份，直到确认回退路径可用。
+
+统一请求页面为 `/guard/`，沿用现有 `[mask] admin_key` 或 `admin_key_env` 的管理员认证，Mask 关闭时也可查看。无需为刷新、分页、耗时或 usage 链接增加配置项；旧 `/admin/masking` 地址会跳转到新页面。

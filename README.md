@@ -6,6 +6,8 @@
 Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 ```
 
+The `/guard/` dashboard shows all recent proxy requests with filtering, pagination, refresh controls, upstream request links, and guard-side timestamps. It reuses the configured Mask administrator credential even when masking is disabled. Masked originals stay hidden until an authenticated administrator clicks the eye button. [Request journal and timing](docs/masking.md#查看-guard-请求记录)
+
 Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Starting with v0.2.3, masking requires `MASK_ENABLED=true` and reads `mask.json` from the working directory; use `MASK_CONFIG_FILE` only to override its path. Existing v0.2.2 masking users must add this switch when upgrading. The rules, model inference, cache/scheduler and restoration code reuse pinned Magpie sources, verified against independent reference outputs. No server-side CPA key or client allow list is needed. The standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
 
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.

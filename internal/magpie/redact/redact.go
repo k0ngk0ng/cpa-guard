@@ -659,6 +659,7 @@ type Hit struct {
 	Kind, By, Placeholder, Action string
 	Head                          string
 	Len                           int
+	Original                      string
 }
 
 func Value(p string) (string, bool) {
@@ -1272,6 +1273,7 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		if act == Warn {
 			if o.Seen != nil {
 				h.Placeholder = tag(f.kind, v)
+				h.Original = v
 				o.Seen(h)
 			}
 			continue
@@ -1287,6 +1289,7 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 			keepMasked(textOf(), v)
 		}
 		if o.Seen != nil {
+			h.Original = v
 			o.Seen(h)
 		}
 		last, n = f.end, n+1

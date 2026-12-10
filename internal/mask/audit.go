@@ -14,6 +14,7 @@ import (
 )
 
 const historySize = 200
+const originalHistoryBytes = 32 << 20
 
 type auditEntry struct {
 	Time                                              time.Time
@@ -23,6 +24,17 @@ type auditEntry struct {
 	Matches                                           []auditMatch
 	MatchCount, Omitted                               int
 	omittedMask, omittedWarn                          int
+	originalBytes                                     int
+	trace                                             *requestTrace
+	Attempts                                          []cpaAttempt
+	Completed                                         bool
+	SubmittedAt, UpstreamResponseAt                   time.Time
+	PrimaryRequestID                                  string
+	Method, APIKey, RemoteIP, Outcome                 string
+	Masked, Warned                                    bool
+	AttemptCount                                      int
+	ReturnedAt, CompletedAt                           time.Time
+	DurationMS, MaskDurationMS                        float64
 }
 
 type auditTrail struct {
@@ -31,6 +43,8 @@ type auditTrail struct {
 	next, size     int
 	masked, warned uint64
 	logger         *slog.Logger
+	originalBytes  int
+	journal        *Journal
 }
 
 func newAuditTrail() *auditTrail {
@@ -42,7 +56,11 @@ func newDecision(w http.ResponseWriter, v *vault, r route) auditEntry {
 	if r.model != "" {
 		path = strings.Replace(path, "/"+r.model+":", "/{model}:", 1)
 	}
-	e := auditEntry{RequestID: rand.Text(), Client: v.id, Protocol: r.proto, Path: path}
+	requestID := w.Header().Get("X-Cpa-Guard-Request-ID")
+	if requestID == "" {
+		requestID = rand.Text()
+	}
+	e := auditEntry{RequestID: requestID, Client: v.id, Protocol: r.proto, Path: path}
 	w.Header().Set("X-Pagor-Request-Id", e.RequestID)
 	return e
 }
@@ -55,14 +73,27 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 	e.Status = status
 	e.Kinds = kinds
 	if e.MatchCount > 0 {
+		for _, match := range e.Matches {
+			e.originalBytes += len(match.original)
+		}
 		a.mu.Lock()
+		for a.size > 0 && (a.size == historySize || a.originalBytes+e.originalBytes > originalHistoryBytes) {
+			oldest := (a.next - a.size + historySize) % historySize
+			a.originalBytes -= a.recent[oldest].originalBytes
+			a.recent[oldest] = auditEntry{}
+			a.size--
+		}
 		a.recent[a.next] = e
 		a.next = (a.next + 1) % historySize
-		a.size = min(a.size+1, historySize)
+		a.size++
+		a.originalBytes += e.originalBytes
 		if action == "masked" {
 			a.masked++
 		} else if action == "warned" {
 			a.warned++
+		}
+		if a.journal != nil {
+			a.journal.matched(e)
 		}
 		a.mu.Unlock()
 	}
@@ -78,14 +109,69 @@ type auditView struct {
 	Scope          string
 	Masked, Warned uint64
 	Rows           []auditEntry
+	Revealed       bool
+	OpenRequest    string
+	Page, PageSize int
+	Total, Pages   int
+	Refresh        int
+	Previous, Next string
+	Filter         string
+	Recorded       uint64
 }
 
-func (a *auditTrail) view() auditView {
+func (a *auditTrail) view(reveal string, page, pageSize int, filter string) auditView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := auditView{Masked: a.masked, Warned: a.warned, Rows: make([]auditEntry, 0, a.size)}
+	originals := make(map[string][]auditMatch)
+	omitted := make(map[string]int)
+	openRequest := ""
 	for i := 0; i < a.size; i++ {
-		out.Rows = append(out.Rows, a.recent[(a.next-1-i+historySize)%historySize])
+		entry := a.recent[(a.next-1-i+historySize)%historySize]
+		originals[entry.RequestID] = append(originals[entry.RequestID], entry.Matches...)
+		omitted[entry.RequestID] += entry.Omitted
+		for _, match := range entry.Matches {
+			if reveal != "" && match.RevealID == reveal {
+				openRequest = entry.RequestID
+			}
+		}
+	}
+	var entries []auditEntry
+	var recorded uint64
+	if a.journal != nil {
+		entries, recorded = a.journal.snapshot()
+	}
+	filtered := make([]auditEntry, 0, len(entries))
+	for _, entry := range entries {
+		if filter == "masked" && !entry.Masked || filter == "plain" && entry.Masked {
+			continue
+		}
+		if entry.RequestID == openRequest {
+			page = len(filtered)/pageSize + 1
+		}
+		filtered = append(filtered, entry)
+	}
+	pages := max(1, (len(filtered)+pageSize-1)/pageSize)
+	page = min(max(1, page), pages)
+	out := auditView{Masked: a.masked, Warned: a.warned, Recorded: recorded, Rows: make([]auditEntry, 0, pageSize), Page: page, PageSize: pageSize, Total: len(filtered), Pages: pages, Filter: filter}
+	for i := (page - 1) * pageSize; i < min(page*pageSize, len(filtered)); i++ {
+		entry := filtered[i]
+		entry.Matches = append([]auditMatch(nil), originals[entry.RequestID]...)
+		entry.Omitted = omitted[entry.RequestID]
+		for j := range entry.Matches {
+			match := &entry.Matches[j]
+			if reveal != "" && match.RevealID == reveal {
+				match.Full, match.Revealed = match.original, true
+				out.Revealed, out.OpenRequest = true, entry.RequestID
+			}
+			match.original = ""
+		}
+		for j := len(entry.Attempts) - 1; j >= 0; j-- {
+			if entry.Attempts[j].RequestID != "" {
+				entry.PrimaryRequestID = entry.Attempts[j].RequestID
+				break
+			}
+		}
+		out.Rows = append(out.Rows, entry)
 	}
 	return out
 }
@@ -103,16 +189,39 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication required", 401)
 		return
 	}
-	if r.Method != "GET" {
-		w.Header().Set("Allow", "GET")
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-	view := g.audit.view()
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	reveal := ""
+	parameters := r.URL.Query()
+	if r.Method == http.MethodPost {
+		r.Body = http.MaxBytesReader(w, r.Body, 2048)
+		if r.ParseForm() != nil || len(r.PostForm["reveal"]) != 1 || len(r.PostForm["reveal"][0]) != 26 {
+			http.Error(w, "invalid reveal request", http.StatusBadRequest)
+			return
+		}
+		reveal = r.PostForm["reveal"][0]
+		parameters = r.Form
+	}
+	settings := dashboardOptions(parameters)
+	view := g.audit.view(reveal, settings.page, settings.pageSize, settings.filter)
+	view.Refresh = settings.refresh
+	if view.Page > 1 {
+		view.Previous = settings.url(view.Page - 1)
+	}
+	if view.Page < view.Pages {
+		view.Next = settings.url(view.Page + 1)
+	}
+	if reveal != "" && !view.Revealed {
+		http.Error(w, "原值已过期，请刷新脱敏记录", http.StatusGone)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	view.Enabled = g.maskingEnabled
 	switch {
 	case g.allowKeys == nil || g.allowKeys["*"]:
@@ -126,5 +235,20 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e auditEntry) description() string {
-	return map[string]string{"matches": "已脱敏", "warning": "仅提醒", "model_unavailable": "模型不可用，使用规则", "policy": "策略回退", "attachment": "附件透传", "signed_content": "签名内容", "processing_limit": "处理上限", "structured_value": "结构化敏感值", "invalid_payload": "无效请求", "processing_failure": "处理失败，已透传", "unsupported_payload": "未处理，已透传"}[e.Reason]
+	if e.Masked {
+		return "已脱敏"
+	}
+	if e.Warned {
+		return "仅提醒"
+	}
+	if !e.Completed {
+		return "处理中"
+	}
+	if e.Outcome == "acl_rejected" {
+		return "ACL 拒绝"
+	}
+	if e.Status >= 400 || e.Status == 0 {
+		return "请求失败"
+	}
+	return "普通转发"
 }

@@ -205,6 +205,7 @@
     "Original model Find renamed FindText; context and verified-asset adapters retained.",
     "CoreML build constraints accept magpie_cpu for CPU-only parity and race tests.",
     "Structured JSON secret replacements emit audit callbacks without changing masked output.",
-    "Scoped SSE writer recovers from transformation failures and bypasses restoration without losing buffered output."
+    "Scoped SSE writer recovers from transformation failures and bypasses restoration without losing buffered output.",
+    "Audit callbacks carry complete matched values for administrator-triggered reveal; detection and replacement output remain unchanged."
   ]
 }

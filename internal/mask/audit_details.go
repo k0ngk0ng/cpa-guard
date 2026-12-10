@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"crypto/rand"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +13,9 @@ const maxAuditMatches = 256
 type auditMatch struct {
 	Kind, Original, Replacement, Action, Source string
 	Count, Length                               int
+	RevealID, Full                              string
+	Revealed                                    bool
+	original                                    string
 }
 
 type auditMatchKey struct{ kind, replacement, action string }
@@ -86,7 +90,7 @@ func (x *pass) observe(hit redact.Hit) {
 		source = "规则"
 	}
 	x.matchIndex[key] = len(x.matches)
-	x.matches = append(x.matches, auditMatch{Kind: hit.Kind, Original: auditPreview(hit), Replacement: hit.Placeholder, Action: action, Source: source, Count: 1, Length: hit.Len})
+	x.matches = append(x.matches, auditMatch{Kind: hit.Kind, Original: auditPreview(hit), Replacement: hit.Placeholder, Action: action, Source: source, Count: 1, Length: hit.Len, RevealID: rand.Text(), original: strings.Clone(hit.Original)})
 }
 
 func (e auditEntry) withMatches(action string) auditEntry {

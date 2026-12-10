@@ -115,6 +115,7 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 type Exchange struct {
 	engine   *redact.Engine
 	protocol string
+	trace    *requestTrace
 }
 
 func (s *Service) Prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes int64) ([]byte, *Exchange, int) {
@@ -204,13 +205,18 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 			return nil, nil, 400
 		}
 	}
+	var trace *requestTrace
+	if len(x.warnings) > 0 || len(x.counts) > 0 {
+		trace = &requestTrace{requestID: d.RequestID, logger: g.audit.logger}
+		d.trace = trace
+	}
 	if len(x.warnings) > 0 {
 		g.audit.record(d, "warned", "warning", 0, x.warnings)
 	}
 	if len(x.counts) > 0 {
 		g.audit.record(d, "masked", "matches", 0, x.counts)
 	}
-	return b, &Exchange{engine: v.engine, protocol: p}, 0
+	return b, &Exchange{engine: v.engine, protocol: p, trace: trace}, 0
 }
 
 func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (int, error) {

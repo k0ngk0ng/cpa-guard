@@ -90,6 +90,7 @@ func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spoole
 		request.Body = io.NopCloser(bytes.NewReader(body.data))
 	}
 	capture := &maskOutput{header: make(http.Header)}
+	capture.header.Set("X-Cpa-Guard-Request-ID", w.Header().Get("X-Cpa-Guard-Request-ID"))
 	data, next, status := selected.Prepare(capture, request, p.cfg.MaxBodyBytes)
 	if status != 0 || next == nil {
 		selected.RecordBypass(r, "unsupported_payload")

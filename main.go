@@ -447,7 +447,14 @@ func (p *Proxy) doAttempt(incoming *http.Request, body *spooledBody, attempt int
 		upstreamRequest.Host = incoming.Host
 	}
 
+	record := mask.RequestRecordFrom(incoming.Context())
+	if record != nil {
+		record.Submitted(attempt)
+	}
 	response, err := p.client.Do(upstreamRequest)
+	if record != nil {
+		record.Responded(response, attempt)
+	}
 	if bodyFile != nil {
 		_ = bodyFile.Close()
 	}
@@ -643,6 +650,7 @@ type Proxy struct {
 	client   *http.Client
 	metrics  metrics
 	inflight chan struct{}
+	journal  *mask.Journal
 }
 
 func newProxy(cfg Config) *Proxy {
@@ -662,13 +670,20 @@ func newProxy(cfg Config) *Proxy {
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 	proxy := &Proxy{
-		cfg: cfg,
+		cfg:     cfg,
+		journal: mask.NewJournal(),
 		client: &http.Client{
 			Transport: transport,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
 		},
+	}
+	if cfg.Mask != nil {
+		cfg.Mask.BindJournal(proxy.journal)
+	}
+	if cfg.MaskAdmin != nil && cfg.MaskAdmin != cfg.Mask {
+		cfg.MaskAdmin.BindJournal(proxy.journal)
 	}
 	if cfg.MaxInflight > 0 {
 		proxy.inflight = make(chan struct{}, cfg.MaxInflight)
@@ -699,6 +714,9 @@ func (p *Proxy) release() {
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case "/favicon.ico":
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "/healthz", "/readyz":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -719,7 +737,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == "/admin/masking" || r.URL.Path == "/admin/masking/" {
+	if r.URL.Path == "/admin/masking" || r.URL.Path == "/admin/masking/" || r.URL.Path == "/guard" {
+		target := "/guard/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		return
+	}
+	if r.URL.Path == "/guard/" {
 		admin := p.cfg.MaskAdmin
 		if admin == nil {
 			admin = p.cfg.Mask
@@ -736,9 +762,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Body != nil {
 		defer r.Body.Close()
 	}
+	start := time.Now()
 	requestID := newRequestID()
 	w.Header().Set("X-Cpa-Guard-Request-ID", requestID)
-	start := time.Now()
+	key, _ := requestAPIKey(r)
+	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), RemoteIP: r.RemoteAddr, ReceivedAt: start})
+	r = r.WithContext(mask.WithRequestRecord(r.Context(), record))
+	w = record.Wrap(w)
 	policy, aclErr := p.cfg.authenticateACL(r)
 	if aclErr != nil {
 		sendJSONError(w, aclErr.Status, aclErr.Message, 0)
@@ -806,7 +836,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var exchange *mask.Exchange
 	if selectedMask != nil {
+		maskStart := time.Now()
 		body, exchange = p.prepareMask(w, r, body, selectedMask)
+		record.MaskProcessed(time.Since(maskStart))
 		if exchange != nil {
 			r = r.Clone(r.Context())
 			r.Header.Set("Accept-Encoding", "identity")
@@ -823,6 +855,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange) (int, int, string) {
+	if exchange != nil {
+		defer exchange.Complete()
+	}
 	deadline := time.Time{}
 	if p.cfg.MaxElapsed > 0 {
 		deadline = time.Now().Add(p.cfg.MaxElapsed)
@@ -840,6 +875,9 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		attemptsMade = attempt
 		p.metrics.attempts.Add(1)
 		result := p.doAttempt(incoming, body, attempt, deadline)
+		if exchange != nil {
+			exchange.ObserveResponse(result.response, attempt)
+		}
 		if result.err != nil {
 			if incoming.Context().Err() != nil {
 				return 0, attempt, "client_cancelled"
@@ -1004,6 +1042,12 @@ func (p *Proxy) logRequest(requestID string, r *http.Request, status, attempts i
 		"attempts":    attempts,
 		"outcome":     outcome,
 		"duration_ms": time.Since(start).Milliseconds(),
+	}
+	if record := mask.RequestRecordFrom(r.Context()); record != nil {
+		record.Finish(status, attempts, outcome)
+		for key, value := range record.LogFields() {
+			entry[key] = value
+		}
 	}
 	addRequestLogIdentity(entry, r)
 	payload, _ := json.Marshal(entry)

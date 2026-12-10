@@ -97,6 +97,12 @@ func (s *Service) current() *processor {
 
 func (s *Service) Dashboard(w http.ResponseWriter, r *http.Request) { s.current().dashboard(w, r) }
 
+func (s *Service) BindJournal(journal *Journal) {
+	s.mu.Lock()
+	s.active.audit.journal = journal
+	s.mu.Unlock()
+}
+
 type Request struct{ processor *processor }
 
 func (s *Service) ForKey(key string) *Request {

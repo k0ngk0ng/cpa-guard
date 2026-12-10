@@ -212,7 +212,7 @@ func TestUnifiedDashboardWorksWithMaskDisabled(t *testing.T) {
 	if n != 200 || !strings.Contains(page, "未启用") {
 		t.Fatal("dashboard unavailable while masking disabled", n)
 	}
-	req, _ := http.NewRequest("GET", f.url+"/admin/masking/", nil)
+	req, _ := http.NewRequest("GET", f.url+"/guard/", nil)
 	req.SetBasicAuth("admin", "admin-test-password")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

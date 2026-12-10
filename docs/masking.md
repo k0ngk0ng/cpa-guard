@@ -98,7 +98,7 @@ Mask 支持从 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key` 其中�
 
 JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、签名及部分模板字段会保留原值；不应据此推断任意字段都会脱敏。Mask 处理未压缩且不超过 8 MiB 的 JSON 请求，原始正文只保存在内存中。其他格式及超出处理预算的请求使用普通代理流程，保留原 guard 正文上限和磁盘重放策略。
 
-## 查看脱敏与透传记录
+## 查看 guard 请求记录
 
 每次实际替换、命中提醒策略或因处理限制、本地模型故障等原因回退时，guard 立即向标准错误输出一条 JSON 事件。客户端响应头 `X-Pagor-Request-Id` 可关联同一次决策。普通未命中请求不会产生脱敏事件。
 
@@ -108,7 +108,8 @@ JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、�
 | `action=warned` | 命中警告策略，保留原值并继续转发 |
 | `action=passthrough` | Mask 跳过处理或使用规则回退，继续转发。`reason=model_unavailable` 表示模型不可用；`reason=processing_limit` 表示超过处理预算 |
 | `kinds` | 按替换后的类型统计命中位置数 |
-| `client`、`path`、`request_id` | 由请求凭据派生的匿名客户标识、协议路径和 guard 生成的请求编号。记录中不写入正文、原始敏感值、占位符或凭据 |
+| `client`、`path`、`request_id` | 由请求凭据派生的匿名客户标识、协议路径和 guard 请求编号。脱敏与普通请求日志使用同一 guard 编号。记录中不写入正文、原始敏感值、占位符或凭据 |
+| `event=masking_correlation` | 每次 CPA 尝试的关联记录；`request_id` 为 guard 编号，`cpa_request_id` 为 CPA 编号，`cpa_trace_id` 为 CPA 返回的完整追踪头 |
 
 使用容器或服务管理器时，查看该进程的日志即可。直接从终端运行可将日志追加到文件，重启后继续查看。
 
@@ -122,13 +123,48 @@ JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、�
 rg '"action":"passthrough"' cpa-guard-mask.log | tail -20
 ```
 
-网页需要独立的管理员密码。在 guard 启动环境中设置 `PAGOR_MASK_ADMIN_KEY`，并在 JSON 配置顶层增加 `"admin_key_env": "PAGOR_MASK_ADMIN_KEY"`。密码须与客户密钥不同。打开 [本机脱敏记录](http://127.0.0.1:8217/admin/masking)，浏览器提示登录时填写用户名 `admin` 和该环境变量的值。监听地址不同时请使用实际地址，对外发布时通过 HTTPS 访问。
+网页需要独立的管理员密码。在 guard 启动环境中设置 `PAGOR_MASK_ADMIN_KEY`，并在 JSON 配置顶层增加 `"admin_key_env": "PAGOR_MASK_ADMIN_KEY"`。密码须与客户密钥不同。打开 [本机脱敏记录](http://127.0.0.1:8217/guard/)，浏览器提示登录时填写用户名 `admin` 和该环境变量的值。监听地址不同时请使用实际地址，对外发布时通过 HTTPS 访问。
 
 统一配置可直接设置 `[mask] admin_key = "自己的管理密码"`；也可使用 `admin_key_env`。Mask 未启用时仍可访问已配置的管理页面，页面显示“未启用”。
 
-页面每 10 秒刷新，只展示确认命中的记录，包括已脱敏和仅提醒的请求，以及最近 200 条命中事件。未命中请求不显示；跳过处理、模型不可用等无命中明细的诊断仅保留在运行日志中，不占用页面记录容量。跳过处理表示未完成检测，不能据此判断请求中没有敏感内容。
+`/guard/` 默认显示全部代理请求，包括普通转发、脱敏、ACL 拒绝和失败请求；健康检查、管理页面和页面资源不作为代理请求记录。可筛选“仅脱敏”或“未脱敏”。记录使用紧凑行，展开后查看 upstream、时间点及脱敏明细。
 
-展开事件可查看类型、来源、遮星原值、实际发送的替换值及命中次数；例如手机号显示 `138****8000 → {{PHONE_…}}`。仅提醒的命中显示“未替换”。每条事件最多展示 256 组替换明细，超出的命中显示汇总数量。页面和明细仅保存在当前进程内存中；原值始终遮星，替换值不会写入持久日志。配置热更新会保留这些记录，进程重启后页面重新计数。长期记录由标准错误输出的日志保留。示例 [examples/mask-monitored.json](../examples/mask-monitored.json) 同时启用本地模型和管理页面。
+默认每页 100 条，可选择 50、100 或 200 条；刷新间隔可选关闭、5 秒、10 秒、30 秒、60 秒、2 分钟或 5 分钟。选择后点击“手动刷新”应用。分页、刷新和查看原值都会保留当前筛选条件。
+
+原值默认遮星。点击眼睛按钮后，已登录的管理员可以查看完整原值，再点隐藏恢复遮星。查看期间暂停自动刷新，默认页面源码不含完整原值，查看响应禁止缓存。原值和替换值均不写入持久日志。
+
+轻量请求记录保留最近 1000 条，每条记录包含 HTTP 方法、路径、状态、重试次数、遮星 Key、guard 编号和时间点。脱敏明细另保留最近 200 条命中事件及合计 32 MiB 的完整原值；超过上限时清理最旧明细。记录清理或进程重启后，旧眼睛引用会提示原值已过期。每次命中最多展示 256 组明细，其余命中计入汇总。
+
+### 请求时间点
+
+时间均为 guard 侧观测，日志使用 UTC 的 RFC3339 纳秒格式，页面显示 UTC 时间；鼠标悬停可查看完整时间戳。
+
+| 字段 | 含义 |
+| --- | --- |
+| `received_at` | guard 开始处理用户代理请求，早于读取正文、ACL 和 Mask |
+| `upstream_submitted_at` | 首次将请求提交给 upstream HTTP 客户端 |
+| `upstream_response_at` | 最近一次收到 upstream 响应头 |
+| `response_started_at` | guard 开始向用户写最终响应头 |
+| `response_completed_at` | guard 结束该请求的响应处理；是否成功完整发送须结合 `outcome` |
+| `duration_ms` | guard 收到请求至处理结束的总耗时 |
+| `mask_duration_ms` | guard 的 Mask 预处理耗时，不含 upstream 等待 |
+| `before_upstream_ms` | 首次提交 upstream 前的耗时，包含请求正文读取、ACL 和预处理 |
+| `after_upstream_headers_ms` | 最近一次 upstream 响应头到开始返回用户的间隔，可包含等待响应正文和 JSON 还原 |
+| `upstream_attempts` | 每次尝试的提交、响应头和结束时间，以及状态和 request_id |
+
+没有实际发生的阶段不填时间。流式请求开始返回和处理结束分别记录，整段流的持续时间不会计入 `mask_duration_ms`。这些时间不是用户设备真正收到数据的时间，upstream 时间也包含连接与网络等待。不能把总耗时与 provider 用量耗时之差全部视为脱敏开销。
+
+## 对应 upstream 与 usage 记录
+
+每条请求按 guard 的转发尝试列出 **upstream request_id**、HTTP 状态及提交和响应时间。收到 CPA 响应头时即回填，流式输出无需等到结束。点击编号会打开同域 `/usage/events?range=all&request_id=<编号>`；cpa-usage 支持按该编号筛选，只有一条结果时自动展开。也可复制完整 UUID 查询 upstream 日志。重试的多个请求分别列出。
+
+guard 从 CPA 的 `X-CPA-TRACE-ID` 响应头解析编号，格式为 `时间戳-认证索引-request_id`。兼容完整 UUID 和旧版 8 位十六进制编号，不会将模型服务商的 `X-Request-ID` 当作 CPA 编号。CPA 未返回可识别的编号时，页面明确显示“upstream 未返回可识别的 request_id”；等待响应和网络故障也会分别说明。
+
+页面上的“Guard 请求”用于检索 guard 自己的日志，与 upstream request_id 分开标注。关联日志不包含请求正文、原始敏感值和 API Key。例如，可按 CPA UUID 找到 guard 中对应的请求：
+
+```sh
+journalctl -u cpa-guard -o cat | rg -F '01a259f3-772c-7ede-8f2a-81199bdbf92e'
+```
 
 ## 配置热更新
 
@@ -202,3 +238,5 @@ make test
 端到端测试启动一个真实 cpa-guard 进程和本机 HTTP 模拟上游，同时断言上游收到的占位符、原 CPA 凭据和客户端收到的原值。覆盖三种协议、普通与流式响应、工具参数、租户隔离、跨轮复用、默认文件与显式路径、缺失或无效配置、未预配置的凭据透传、并发凭据隔离、映射缓存淘汰、失败透传、热更新、503 和 SSE 错误重试、按密钥重试及模型 ACL。运行结果写入 `artifacts/tests.jsonl`；单独执行 `make test-e2e` 可生成 `artifacts/e2e.jsonl`。审计示例写入 `artifacts/masking-sample.jsonl` 和 `artifacts/masking-preview.html`，替换明细预览写入 `artifacts/masking-details-preview.html`。编译缓存、测试临时目录和二进制都在仓库目录内。
 
 安装模型后，执行 `make test-model` 和 `make test-model-race`。测试覆盖真实权重、109 组独立 Magpie 参考输出、普通与交错 SSE、模型等待、后台缓存、持久化隐私及安装后恢复；结果写入 `artifacts/model-e2e.jsonl` 和 `artifacts/model-race.jsonl`。规则参考同样有 109 组，固定参考源码版本为 `609e483ffcad985a6da6674ba3574c87e0ca1489`。测试会规范化占位符的随机后缀，同时校验类型、对应关系及还原后的完整 JSON。
+
+管理员原值查看与 CPA 编号关联可通过 `make test-admin-ui` 运行真实浏览器 E2E，需要可用的 `agent-browser` 和 Chrome。可通过 `AGENT_BROWSER_EXECUTABLE_PATH` 指定 Chrome 路径。该检查验证默认遮星、点击显示与隐藏、重试编号和手机布局，生成 `artifacts/admin-ui.jsonl` 及 `artifacts/mask-admin-*.png`。

@@ -37,3 +37,8 @@ package-model: model
 test-model-race: prepare
 	go build -race -tags=magpie_cpu -o bin/cpa-guard-model-race .
 	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-model-race" PAGOR_MASK_TEST_MODEL="$(abspath $(MODEL_DIR))" go test -race -count=1 -run '^TestAstrLink' -json ./e2e > artifacts/model-race.jsonl || { cat artifacts/model-race.jsonl; exit 1; }
+
+.PHONY: test-admin-ui
+test-admin-ui: prepare
+	go build -race -o bin/cpa-guard-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" CPA_GUARD_TEST_BROWSER=agent-browser AGENT_BROWSER_SOCKET_DIR="$(CURDIR)/.work/ab" AGENT_BROWSER_NO_VERSION_CHECK=1 go test -race -count=1 -run '^TestAuditBrowser' -json ./e2e > artifacts/admin-ui.jsonl || { cat artifacts/admin-ui.jsonl; exit 1; }

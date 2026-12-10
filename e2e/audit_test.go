@@ -18,9 +18,13 @@ type auditRow struct {
 	UpstreamAttempted             bool `json:"upstream_attempted"`
 }
 
-func adminPage(t *testing.T, f *fixture, password string) (int, string) {
+func adminPage(t *testing.T, f *fixture, password string, filter ...string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", f.url+"/admin/masking", nil)
+	address := f.url + "/guard/"
+	if len(filter) > 0 {
+		address += "?filter=" + filter[0]
+	}
+	req, _ := http.NewRequest("GET", address, nil)
 	if password != "" {
 		req.SetBasicAuth("admin", password)
 	}
