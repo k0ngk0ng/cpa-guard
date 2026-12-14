@@ -304,10 +304,14 @@ func (w *observedWriter) Write(data []byte) (int, error) {
 }
 
 func (w *observedWriter) Flush() {
+	_ = w.FlushError()
+}
+
+func (w *observedWriter) FlushError() error {
 	if !w.sent {
 		w.WriteHeader(http.StatusOK)
 	}
-	_ = http.NewResponseController(w.ResponseWriter).Flush()
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func (w *observedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

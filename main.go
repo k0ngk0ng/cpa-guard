@@ -961,30 +961,27 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		if !retryable && incoming.Method == http.MethodPost && incoming.URL.Path == "/v1/responses" && maxAttempts > 1 {
 			streamError = retryableErrorStream(response, p.cfg.StreamRetryBufferBytes)
 		}
-		if !retryable && !streamError {
-			status, copyErr := forwardResponse(w, response, attempt, exchange)
+		retry := retryable || streamError
+		var delay time.Duration
+		if retry {
+			delay = p.retryDelay(attempt, parseRetryAfter(response.Header.Get("Retry-After")))
+		}
+		if !retry || !p.canRetry(attempt, maxAttempts, deadline, delay) {
+			dst, completion := trackResponseCompletion(w, incoming, response)
+			status, copyErr := forwardResponse(dst, response, attempt, exchange)
 			result.release()
-			if copyErr != nil && incoming.Context().Err() != nil {
-				return status, attempt, "client_cancelled"
-			}
 			if copyErr != nil {
-				return status, attempt, "response_stream_error"
+				if incoming.Context().Err() == nil {
+					return status, attempt, "response_stream_error"
+				}
+				if !completion.confirmed() {
+					return status, attempt, "client_cancelled"
+				}
+			}
+			if retry {
+				return status, attempt, "retry_budget_exhausted"
 			}
 			return status, attempt, "response"
-		}
-
-		retryAfter := parseRetryAfter(response.Header.Get("Retry-After"))
-		delay := p.retryDelay(attempt, retryAfter)
-		if !p.canRetry(attempt, maxAttempts, deadline, delay) {
-			status, copyErr := forwardResponse(w, response, attempt, exchange)
-			result.release()
-			if copyErr != nil && incoming.Context().Err() != nil {
-				return status, attempt, "client_cancelled"
-			}
-			if copyErr != nil {
-				return status, attempt, "response_stream_error"
-			}
-			return status, attempt, "retry_budget_exhausted"
 		}
 
 		switch response.StatusCode {
