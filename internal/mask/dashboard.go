@@ -79,6 +79,10 @@ dialog::backdrop{background:#06181180}
 dialog header{margin-bottom:16px}
 .meta>div{flex-wrap:wrap;gap:6px 12px;overflow-wrap:anywhere}
 .meta p{overflow-wrap:anywhere;margin-top:5px}
+.meta .requested-model{display:inline-flex;align-items:baseline;gap:6px;min-width:0}
+.requested-model code{color:var(--accent);font-size:1rem;font-weight:600;user-select:all}
+.meta .rejection{display:block;margin-top:12px;padding:9px 12px;border-left:3px solid var(--warn);background:var(--paper);border-radius:4px}
+.rejection strong{margin-right:10px;color:var(--warn)}
 .summary{display:grid;grid-template-columns:repeat(4,1fr);padding:15px 0;background:var(--paper);border:1px solid var(--line);border-radius:9px;margin:18px 0}
 .summary>div{padding:0 18px}
 .summary>div+div{border-left:1px solid var(--line)}
@@ -227,8 +231,10 @@ const dashboardRows = `
 </tr>
 <template data-details-id="{{.RequestID}}"><section class="request-detail" data-request-id="{{.RequestID}}">
 <div class="meta">
-<div><strong>{{.Method}} {{.Path}}</strong>{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{template "result" .}}</div>
+<div><strong>{{.Method}} {{.Path}}</strong>{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{template "result" .}}
+{{if or .RequestedModel .RejectionReason (ge .Status 400)}}<span class="requested-model"><small>请求模型</small>{{if .RequestedModel}}<code>{{.RequestedModel}}</code>{{else}}<small>未获取</small>{{end}}</span>{{end}}</div>
 <p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}</p>
+{{with .RejectionReason}}<div class="rejection"><strong>拒绝原因</strong>{{.}}</div>{{end}}
 </div>
 {{template "timing" .}}
 {{template "attempts" .}}

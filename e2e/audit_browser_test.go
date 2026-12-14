@@ -20,7 +20,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	}
 	const original = "REVEAL-ORIGINAL-TEST-94531"
 	var calls atomic.Int32
-	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+	f := startGuard(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/up/favicon.ico" {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -45,7 +45,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, wire)
-	})
+	}, true, "[models.\"team/gpt-test-v2\"]\nallow_keys=[]\n")
 	config := settingsOf(t, f)
 	config["admin_key_env"] = "PM_E2E_ADMIN"
 	config["policy"] = map[string]any{"words": []string{original}}
@@ -144,7 +144,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("wait", "--fn", `!document.querySelector('#key-modal').open&&!document.querySelector('#key-rows').textContent.includes('禁用')`)
 	run("click", `button[data-view="requests"]`)
 	run("select", `select[name="refresh"]`, "0")
-	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"input":"browser-cancel","stream":true}`))
+	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"model":"alias","input":"browser-cancel","stream":true}`))
 	req.Header.Set("Authorization", "Bearer browser-test-key")
 	req.Header.Set("Content-Type", "application/json")
 	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
@@ -152,6 +152,9 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatal("streaming browser fixture failed", res.StatusCode)
+	}
 	if _, err := io.ReadFull(res.Body, make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +173,41 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("click", `button[data-close="request-modal"]`)
 	run("set", "viewport", "390", "844")
 	run("screenshot", filepath.Join(artifacts, "guard-table-mobile.png"))
+	denied, _ := http.NewRequest("GET", f.url+"/v1/responses", nil)
+	denied.Header.Set("Authorization", "Bearer browser-test-key")
+	rejection, err := http.DefaultClient.Do(denied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejection.Body.Close()
+	if rejection.StatusCode != 403 {
+		t.Fatal("expected ACL rejection", rejection.StatusCode)
+	}
+	run("click", `#guard-controls button[type="submit"]`)
+	run("wait", "--fn", `document.querySelector('#guard-rows .outcome').innerText.includes('ACL 拒绝')`)
+	run("click", `#guard-rows tr:first-child button[data-open]`)
+	run("wait", "--fn", `document.querySelector('#request-details').innerText.includes('POST /v1/responses')`)
+	run("wait", "--fn", `document.querySelector('#request-details').innerText.includes('未获取')`)
+	run("screenshot", filepath.Join(artifacts, "guard-acl-mobile.png"))
+	run("set", "viewport", "1280", "900")
+	run("click", `button[data-refresh-detail]`)
+	run("wait", "--fn", `document.querySelector('main').getAttribute('aria-busy')==='false' && document.querySelector('#request-details').innerText.includes('拒绝原因')`)
+	run("screenshot", filepath.Join(artifacts, "guard-acl-details.png"))
+	run("click", `button[data-close="request-modal"]`)
+	if n, _ := send(t, f, "/v1/responses", `{"model":"team/gpt-test-v2","input":"test"}`, "Authorization", "Bearer browser-test-key"); n != 403 {
+		t.Fatal("model denial expected", n)
+	}
+	run("click", `#guard-controls button[type="submit"]`)
+	run("wait", "--fn", `document.querySelector('main').getAttribute('aria-busy')==='false' && document.querySelector('#guard-rows .method').innerText==='POST'`)
+	run("click", `#guard-rows tr:first-child button[data-open]`)
+	run("wait", "--fn", `document.querySelector('#request-details').innerText.includes('team/gpt-test-v2')`)
+	run("click", `button[data-refresh-detail]`)
+	run("wait", "--fn", `document.querySelector('main').getAttribute('aria-busy')==='false' && document.querySelector('#request-details').innerText.includes('team/gpt-test-v2')`)
+	run("screenshot", filepath.Join(artifacts, "guard-model-denied.png"))
+	run("set", "viewport", "390", "844")
+	run("eval", `if(window.guardModal.scrollWidth>window.guardModal.clientWidth)throw Error('mobile overflow');true`)
+	run("screenshot", filepath.Join(artifacts, "guard-model-denied-mobile.png"))
+	run("click", `button[data-close="request-modal"]`)
 	run("click", `form[action="/guard/logout"] button`)
 	run("wait", `input[name="password"]`)
 	run("open", f.url+"/guard/")

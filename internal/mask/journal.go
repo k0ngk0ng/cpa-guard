@@ -4,8 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const journalSize = 1000
@@ -111,6 +114,33 @@ func (body *observedBody) Read(data []byte) (int, error) {
 func (body *observedBody) Close() error {
 	body.finish()
 	return body.ReadCloser.Close()
+}
+
+func (record *RequestRecord) SetRequestedModel(r *http.Request, model string) {
+	if pathModel := routeFor(r).model; pathModel != "" {
+		model = pathModel
+	} else if r.Method == http.MethodGet && r.URL.RawQuery != "" {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		values := query["model"]
+		if err != nil || len(values) > 1 || len(values) == 1 && model != "" && values[0] != model {
+			return
+		}
+		if len(values) == 1 {
+			model = values[0]
+		}
+	}
+	if model == "" || len(model) > 512 || strings.TrimSpace(model) == "" || strings.IndexFunc(model, unicode.IsControl) >= 0 {
+		return
+	}
+	record.mu.Lock()
+	record.entry.RequestedModel = strings.Clone(model)
+	record.mu.Unlock()
+}
+
+func (record *RequestRecord) SetRejectionReason(reason string) {
+	record.mu.Lock()
+	record.entry.RejectionReason = reason
+	record.mu.Unlock()
 }
 
 func (record *RequestRecord) MaskProcessed(duration time.Duration) {

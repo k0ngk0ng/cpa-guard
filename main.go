@@ -264,8 +264,9 @@ func (values configValues) boolValue(name string, fallback bool) bool {
 }
 
 type httpError struct {
-	Status  int
-	Message string
+	Status      int
+	Message     string
+	AdminReason string
 }
 
 func (e *httpError) Error() string { return e.Message }
@@ -788,14 +789,19 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), KeyID: mask.KeyID(key), RemoteIP: r.RemoteAddr, ReceivedAt: start})
 	r = r.WithContext(mask.WithRequestRecord(r.Context(), record))
 	w = record.Wrap(w)
+	rejectACL := func(err *httpError) {
+		record.SetRejectionReason(err.AdminReason)
+		sendJSONError(w, err.Status, err.Message, 0)
+		p.metrics.recordStatus(err.Status)
+		p.logRequest(requestID, r, err.Status, 0, "acl_rejected", start)
+	}
 	policy, aclErr := p.cfg.authenticateACL(r)
 	if aclErr != nil {
-		sendJSONError(w, aclErr.Status, aclErr.Message, 0)
-		p.metrics.recordStatus(aclErr.Status)
-		p.logRequest(requestID, r, aclErr.Status, 0, "acl_rejected", start)
+		rejectACL(aclErr)
 		return
 	}
 	if credentialError != nil && p.cfg.KeyControls.HasRuleForRequest(r) {
+		record.SetRejectionReason(credentialError.AdminReason)
 		sendJSONError(w, http.StatusUnauthorized, "ambiguous key credentials", 0)
 		p.logRequest(requestID, r, http.StatusUnauthorized, 0, "key_credential_rejected", start)
 		return
@@ -856,10 +862,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if policy != nil {
-		if aclErr := policy.authorize(r, body); aclErr != nil {
-			sendJSONError(w, aclErr.Status, aclErr.Message, 0)
-			p.metrics.recordStatus(aclErr.Status)
-			p.logRequest(requestID, r, aclErr.Status, 0, "acl_rejected", start)
+		model, aclErr := policy.authorize(r, body)
+		if model != "" || aclErr != nil {
+			record.SetRequestedModel(r, model)
+		}
+		if aclErr != nil {
+			rejectACL(aclErr)
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" && r.URL.RawQuery == "" && policy.allow != nil && !policy.unrestricted() {
@@ -869,6 +877,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	originalBody := body
 	var exchange *mask.Exchange
 	if selectedMask != nil {
 		maskStart := time.Now()
@@ -880,6 +889,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange)
+	if status >= 400 && (policy == nil || policy.unrestricted()) {
+		record.SetRequestedModel(r, inspectRequestModel(r, originalBody))
+	}
 	if status > 0 {
 		p.metrics.recordStatus(status)
 	}

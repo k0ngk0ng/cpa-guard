@@ -30,6 +30,7 @@ type auditEntry struct {
 	SubmittedAt, UpstreamResponseAt                   time.Time
 	PrimaryRequestID                                  string
 	Method, APIKey, RemoteIP, Outcome                 string
+	RejectionReason, RequestedModel                   string
 	Masked, Warned                                    bool
 	AttemptCount                                      int
 	ReturnedAt, CompletedAt                           time.Time
@@ -274,6 +275,8 @@ func (e auditEntry) description() string {
 		return "客户端取消"
 	case "response_stream_error":
 		return "响应中断"
+	case "key_credential_rejected":
+		return "凭据冲突"
 	case "key_disabled":
 		return "Key 禁用"
 	case "key_rate_limited":
