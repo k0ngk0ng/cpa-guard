@@ -123,11 +123,13 @@ JSON 遍历范围与 Magpie 相同。协议 ID、JSON 数字、对象键名、�
 rg '"action":"passthrough"' cpa-guard-mask.log | tail -20
 ```
 
-网页需要独立的管理员密码。在 guard 启动环境中设置 `PAGOR_MASK_ADMIN_KEY`，并在 JSON 配置顶层增加 `"admin_key_env": "PAGOR_MASK_ADMIN_KEY"`。密码须与客户密钥不同。打开 [本机脱敏记录](http://127.0.0.1:8217/guard/)，浏览器提示登录时填写用户名 `admin` 和该环境变量的值。监听地址不同时请使用实际地址，对外发布时通过 HTTPS 访问。
+网页需要独立的管理员密码。在 guard 启动环境中设置 `PAGOR_MASK_ADMIN_KEY`，并在 JSON 配置顶层增加 `"admin_key_env": "PAGOR_MASK_ADMIN_KEY"`。密码须与客户密钥不同。打开 [本机请求记录](http://127.0.0.1:8217/guard/)，在登录页输入管理员密码。监听地址不同时请使用实际地址。对外提供访问时使用 HTTPS，反向代理终止 TLS 时请设置 `X-Forwarded-Proto: https`，让浏览器仅通过 HTTPS 发送会话 Cookie。
 
-统一配置可直接设置 `[mask] admin_key = "自己的管理密码"`；也可使用 `admin_key_env`。Mask 未启用时仍可访问已配置的管理页面，页面显示“未启用”。
+统一配置可直接设置 `[mask] admin_key = "自己的管理密码"`，也可使用 `admin_key_env`。Mask 未启用时仍可访问已配置的管理页面。未配置管理员密码时管理入口返回 404。
 
-`/guard/` 默认显示全部代理请求，包括普通转发、脱敏、ACL 拒绝和失败请求；健康检查、管理页面和页面资源不作为代理请求记录。可筛选“仅脱敏”或“未脱敏”。列表使用字段对齐的紧凑表格，点击请求或“详情”后弹框查看 upstream、时间点及脱敏明细。
+管理页面和接口使用会话 Cookie，已移除 HTTP Basic 认证。会话仅保存在当前 Guard 进程中，有效期为 12 小时。点击“退出登录”可结束当前会话。重启进程或更换管理员密码后需要重新登录。多实例部署应让同一会话的管理请求访问同一进程。
+
+`/guard/` 默认显示全部代理请求，包括普通转发、脱敏、ACL 拒绝和失败请求；健康检查、管理页面和页面资源不作为代理请求记录。可筛选“仅脱敏”或“未脱敏”。页面顶部显示进程启动以来的累计请求数，同时触发脱敏和提醒的请求只计入“已脱敏请求”。页脚显示保留窗口内符合当前筛选条件的条数。点击一行或“详情”可查看各阶段耗时、上游尝试和脱敏明细。
 
 默认每页 100 条，可选择 50、100 或 200 条；刷新间隔可选关闭、5 秒、10 秒、30 秒、60 秒、2 分钟或 5 分钟。选择后即时生效，也可点击“手动刷新”。数据通过后台请求更新，不再整页跳转；自动和手动刷新都保留当前详情弹框，分页与筛选条件也会保留。弹框内可单独刷新详情。
 
@@ -137,19 +139,30 @@ rg '"action":"passthrough"' cpa-guard-mask.log | tail -20
 
 ### 请求时间点
 
-时间均为 guard 侧观测，日志使用 UTC 的 RFC3339 纳秒格式，页面显示 UTC 时间；鼠标悬停可查看完整时间戳。
+页面按秒显示耗时，保留三位小数。大于零且不足千分之一秒的耗时显示为 `<0.001 秒`。没有提交上游的请求在上游列显示 `—`。未执行 Mask 时详情显示“未执行”。
+
+- **总耗时**从 Guard 收到请求算到处理结束。请求进行中时，刷新可以查看已用时间。
+- **上游耗时**累计每次从提交请求到响应正文读完、关闭或出错的时间，不含两次尝试间的间隔。**等待响应头**是其中从提交到收到响应头的部分。若未收到响应头，等待计到本次尝试结束或当前刷新时刻。
+- **开始回传用时**从 Guard 收到请求算到开始写回响应头。**回传耗时**从开始回传算到发送完成或中断。流式响应中，读取上游和向客户端回传可能同时进行，两段耗时不能相加。
+- **HTTP** 显示已写出的状态码，**处理结果**显示请求最终状态。即使已经返回 HTTP 200，客户端取消或响应中断仍会单独标出。
+
+时间均由 Guard 观测。页面显示 UTC 时间，鼠标悬停可查看完整时间戳。日志时间戳使用 RFC3339 纳秒格式，耗时字段继续使用毫秒。
 
 | 字段 | 含义 |
 | --- | --- |
 | `received_at` | guard 开始处理用户代理请求，早于读取正文、ACL 和 Mask |
 | `upstream_submitted_at` | 首次将请求提交给 upstream HTTP 客户端 |
-| `upstream_response_at` | 最近一次收到 upstream 响应头 |
+| `upstream_response_at` | 最后一次尝试收到 upstream 响应头的时间，未收到则为空 |
 | `response_started_at` | guard 开始向用户写最终响应头 |
-| `response_completed_at` | guard 结束该请求的响应处理；是否成功完整发送须结合 `outcome` |
+| `response_completed_at` | Guard 完成响应写入的时间，未开始回传、客户端取消或响应中断时为空 |
+| `completed_at` | Guard 结束请求处理的时间，包含取消和中断 |
 | `duration_ms` | guard 收到请求至处理结束的总耗时 |
 | `mask_duration_ms` | guard 的 Mask 预处理耗时，不含 upstream 等待 |
 | `before_upstream_ms` | 首次提交 upstream 前的耗时，包含请求正文读取、ACL 和预处理 |
-| `after_upstream_headers_ms` | 最近一次 upstream 响应头到开始返回用户的间隔，可包含等待响应正文和 JSON 还原 |
+| `upstream_duration_ms` | 累计上游耗时，包含读取响应正文 |
+| `upstream_wait_ms` | 各次尝试等待响应头的时间之和 |
+| `retry_gap_ms` | 每次尝试结束到下次提交之间的间隔之和 |
+| `after_upstream_headers_ms` | 最后一次尝试收到响应头到开始回传的间隔，可能包含等待正文和还原 JSON 的时间 |
 | `upstream_attempts` | 每次尝试的提交、响应头和结束时间，以及状态和 request_id |
 
 没有实际发生的阶段不填时间。流式请求开始返回和处理结束分别记录，整段流的持续时间不会计入 `mask_duration_ms`。这些时间不是用户设备真正收到数据的时间，upstream 时间也包含连接与网络等待。不能把总耗时与 provider 用量耗时之差全部视为脱敏开销。
@@ -239,7 +252,7 @@ make test
 
 安装模型后，执行 `make test-model` 和 `make test-model-race`。测试覆盖真实权重、109 组独立 Magpie 参考输出、普通与交错 SSE、模型等待、后台缓存、持久化隐私及安装后恢复；结果写入 `artifacts/model-e2e.jsonl` 和 `artifacts/model-race.jsonl`。规则参考同样有 109 组，固定参考源码版本为 `609e483ffcad985a6da6674ba3574c87e0ca1489`。测试会规范化占位符的随机后缀，同时校验类型、对应关系及还原后的完整 JSON。
 
-管理员原值查看与 CPA 编号关联可通过 `make test-admin-ui` 运行真实浏览器 E2E，需要可用的 `agent-browser` 和 Chrome。可通过 `AGENT_BROWSER_EXECUTABLE_PATH` 指定 Chrome 路径。该检查验证默认遮星、点击显示与隐藏、重试编号和手机布局，生成 `artifacts/admin-ui.jsonl` 及 `artifacts/mask-admin-*.png`。
+管理员原值查看与 CPA 编号关联可通过 `make test-admin-ui` 运行真实浏览器 E2E，需要可用的 `agent-browser` 和 Chrome。可通过 `AGENT_BROWSER_EXECUTABLE_PATH` 指定 Chrome 路径。该检查覆盖登录和退出、默认遮星、显示与隐藏原值、重试编号、请求取消、列表和详情计时同步、Key 设置和手机布局，生成 `artifacts/admin-ui.jsonl` 及 `artifacts/guard-*.png`。
 
 ## Key 启用与限速
 

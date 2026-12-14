@@ -211,6 +211,7 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 		d.trace = trace
 	}
 	if len(x.warnings) > 0 {
+		d.Masked = len(x.counts) > 0
 		g.audit.record(d, "warned", "warning", 0, x.warnings)
 	}
 	if len(x.counts) > 0 {

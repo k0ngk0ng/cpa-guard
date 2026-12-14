@@ -9,6 +9,14 @@
   const detail = document.querySelector("#request-details");
   const detailNotice = document.querySelector("#detail-status");
   if (!main || !rows || !controls || !modal) return;
+  const request = async (url, options) => {
+    const response = await fetch(url, {credentials: "same-origin", cache: "no-store", ...options});
+    if (response.status === 401) {
+      window.location.replace("/guard/");
+      throw new Error("登录已失效，请重新登录");
+    }
+    return response;
+  };
   const filterInput = controls.elements.namedItem("filter");
   const refreshInput = controls.elements.namedItem("refresh");
   const pageSizeInput = controls.elements.namedItem("page_size");
@@ -56,8 +64,8 @@
     const generation = ++state.generation;
     state.controller = controller; state.busy = true; updateControls();
     try {
-      const response = await fetch("/guard/data", {method: "POST", headers: {"Content-Type": "application/json"}, credentials: "same-origin", cache: "no-store", body: JSON.stringify({filter: filterInput.value, page: state.page, pageSize: Number(pageSizeInput.value), focus: state.focus}), signal: controller.signal});
-      if (!response.ok) throw new Error(response.status === 401 ? "登录已失效，请重新登录" : "刷新失败，保留当前内容");
+      const response = await request("/guard/data", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({filter: filterInput.value, page: state.page, pageSize: Number(pageSizeInput.value), focus: state.focus}), signal: controller.signal});
+      if (!response.ok) throw new Error("刷新失败，保留当前内容");
       const data = await response.json();
       if (generation !== state.generation) return;
       const source = parse(data.rowsHtml);
@@ -110,7 +118,7 @@
     }
     state.controller?.abort(); ++state.generation; state.busy = true; clearTimeout(state.timer);
     try {
-      const response = await fetch("/guard/", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, credentials: "same-origin", cache: "no-store", body: new URLSearchParams({reveal: button.value, filter: state.filter, refresh: refreshInput.value}).toString()});
+      const response = await request("/guard/", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({reveal: button.value, filter: state.filter, refresh: refreshInput.value}).toString()});
       if (!response.ok) throw new Error(response.status === 410 ? "原值已过期" : "无法读取原值");
       const source = new DOMParser().parseFromString(await response.text(), "text/html");
       const template = templateFor(source, state.focus);
@@ -133,7 +141,7 @@
   let keyToken = "";
   async function loadKeys() {
     try {
-      const response = await fetch("/guard/keys", {credentials: "same-origin", cache: "no-store"});
+      const response = await request("/guard/keys");
       if (!response.ok) throw new Error("无法读取 Key 设置");
       const data = await response.json(); keyToken = data.csrfToken;
       const content = document.createDocumentFragment(); keyItems.clear();
@@ -168,7 +176,7 @@
     const settings = {id: input.id, label: input.label, enabled: input.enabled === "true", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
     const button = keyForm.querySelector('button[type="submit"]'); button.disabled = true;
     try {
-      const response = await fetch("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, credentials: "same-origin", cache: "no-store", body: JSON.stringify(settings)});
+      const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(settings)});
       if (!response.ok) throw new Error(await response.text());
       keyModal.close(); await loadKeys();
     } catch (error) { keyEditStatus.textContent = error.message || "保存失败，原设置继续生效"; }

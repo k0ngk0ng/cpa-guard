@@ -13,7 +13,7 @@ import (
 func adminQuery(t *testing.T, f *fixture, query string) string {
 	t.Helper()
 	req, _ := http.NewRequest("GET", f.url+"/guard/"+query, nil)
-	req.SetBasicAuth("admin", "admin-test-password")
+	req.AddCookie(adminCookie(t, f))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestAuditDashboardPaginationRefreshAndUsageLinks(t *testing.T) {
 	values := url.Values{"reveal": []string{match[1]}, "page": []string{"2"}, "page_size": []string{"100"}, "refresh": []string{"30"}}
 	req, _ := http.NewRequest("POST", f.url+"/guard/", strings.NewReader(values.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth("admin", "admin-test-password")
+	req.AddCookie(adminCookie(t, f))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

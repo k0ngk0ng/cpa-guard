@@ -27,7 +27,7 @@ func TestGuardDashboardIncludesAllRequestsAndMaskFilter(t *testing.T) {
 		t.Fatal(n)
 	}
 	page := adminQuery(t, f, "")
-	check(t, page, "共 3 条", `name="filter"`, "全部请求", "403", "upstream request_id")
+	check(t, page, "未提交上游", "共 3 条", `name="filter"`, "全部请求", "403", "upstream request_id")
 	if strings.Count(page, `<tr data-request-id="`) != 3 {
 		t.Fatal("guard journal did not include plain, masked and denied requests")
 	}
@@ -60,7 +60,7 @@ func TestGuardTimingRecordsActualRequestBoundaries(t *testing.T) {
 		t.Fatal(n, out)
 	}
 	page := adminQuery(t, f, "")
-	check(t, page, "收到用户请求", "首次提交 upstream", "收到 upstream 响应头", "开始返回用户", "发送完成", "总耗时")
+	check(t, page, "收到用户请求", "首次提交上游", "收到上游响应头", "开始回传", "发送完成", "总耗时", "上游耗时", "等待响应头", "Mask 处理")
 	logs, err := os.ReadFile(filepath.Join(filepath.Dir(f.logPath), "stdout.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +110,7 @@ func TestGuardDashboardWorksWhenMaskIsDisabled(t *testing.T) {
 		t.Fatal(n)
 	}
 	page := adminQuery(t, f, "")
+	check(t, page, "未执行", "上游耗时")
 	if strings.Count(page, `<tr data-request-id="`) != 1 || !strings.Contains(page, "共 1 条") {
 		t.Fatal("guard journal depends on masking being enabled")
 	}

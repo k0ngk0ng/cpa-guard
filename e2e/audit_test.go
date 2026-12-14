@@ -26,7 +26,7 @@ func adminPage(t *testing.T, f *fixture, password string, filter ...string) (int
 	}
 	req, _ := http.NewRequest("GET", address, nil)
 	if password != "" {
-		req.SetBasicAuth("admin", password)
+		req.AddCookie(loginCookie(t, f, password, nil))
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -48,7 +48,7 @@ func TestAuditLogAndPage(t *testing.T) {
 	c := settingsOf(t, f)
 	c["admin_key_env"] = "PM_E2E_ADMIN"
 	saveSettings(t, f, c)
-	if n, _ := adminPage(t, f, "client-a-test"); n != 401 {
+	if n := guardRequest(t, f, "POST", "login", "password=client-a-test", nil, nil).StatusCode; n != 401 {
 		t.Fatal("customer saw audit", n)
 	}
 	if n, _ := ask(t, f, "no sensitive content", "client-a-test"); n != 200 {

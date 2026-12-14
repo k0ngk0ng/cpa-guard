@@ -20,7 +20,7 @@ func guardFeed(t *testing.T, f *fixture, body string, authenticated bool) (int, 
 	req, _ := http.NewRequest("POST", f.url+"/guard/data", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if authenticated {
-		req.SetBasicAuth("admin", "admin-test-password")
+		req.AddCookie(adminCookie(t, f))
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

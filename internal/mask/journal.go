@@ -2,6 +2,7 @@ package mask
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -65,29 +66,65 @@ func (record *RequestRecord) Responded(response *http.Response, attempt int) {
 	now := time.Now()
 	record.mu.Lock()
 	defer record.mu.Unlock()
-	for i := len(record.entry.Attempts) - 1; i >= 0; i-- {
-		entry := &record.entry.Attempts[i]
-		if entry.Number == attempt {
-			entry.FinishedAt = now
-			if response != nil {
-				entry.ResponseAt, entry.Status = now, response.StatusCode
-				entry.RequestID, entry.TraceID = cpaResponseIdentity(response.Header)
-			}
-			break
-		}
+	index := len(record.entry.Attempts) - 1
+	if index < 0 || record.entry.Attempts[index].Number != attempt {
+		return
 	}
+	entry := &record.entry.Attempts[index]
+	if response == nil {
+		entry.FinishedAt = now
+		return
+	}
+	entry.ResponseAt, entry.Status = now, response.StatusCode
+	entry.RequestID, entry.TraceID = cpaResponseIdentity(response.Header)
+	if response.Body == nil || response.Body == http.NoBody {
+		entry.FinishedAt = now
+		return
+	}
+	response.Body = &observedBody{ReadCloser: response.Body, record: record, index: index}
+}
+
+type observedBody struct {
+	io.ReadCloser
+	record *RequestRecord
+	index  int
+	once   sync.Once
+}
+
+func (body *observedBody) finish() {
+	body.once.Do(func() {
+		now := time.Now()
+		body.record.mu.Lock()
+		body.record.entry.Attempts[body.index].FinishedAt = now
+		body.record.mu.Unlock()
+	})
+}
+
+func (body *observedBody) Read(data []byte) (int, error) {
+	n, err := body.ReadCloser.Read(data)
+	if err != nil {
+		body.finish()
+	}
+	return n, err
+}
+
+func (body *observedBody) Close() error {
+	body.finish()
+	return body.ReadCloser.Close()
 }
 
 func (record *RequestRecord) MaskProcessed(duration time.Duration) {
 	record.mu.Lock()
-	record.entry.MaskDurationMS = milliseconds(duration)
+	record.entry.MaskDuration = duration
+	record.entry.MaskProcessed = true
 	record.mu.Unlock()
 }
 
-func (record *RequestRecord) Returned() {
+func (record *RequestRecord) Returned(status int) {
 	record.mu.Lock()
 	if record.entry.ReturnedAt.IsZero() {
 		record.entry.ReturnedAt = time.Now()
+		record.entry.Status = status
 	}
 	record.mu.Unlock()
 }
@@ -96,7 +133,6 @@ func (record *RequestRecord) Finish(status, attempts int, outcome string) {
 	record.mu.Lock()
 	record.entry.Status, record.entry.AttemptCount, record.entry.Outcome = status, attempts, outcome
 	record.entry.Completed, record.entry.CompletedAt = true, time.Now()
-	record.entry.DurationMS = milliseconds(record.entry.CompletedAt.Sub(record.entry.Time))
 	record.mu.Unlock()
 }
 
@@ -105,16 +141,35 @@ func (record *RequestRecord) snapshot() auditEntry {
 	defer record.mu.Unlock()
 	entry := record.entry
 	entry.Attempts = append([]cpaAttempt(nil), entry.Attempts...)
-	for _, attempt := range entry.Attempts {
-		if entry.SubmittedAt.IsZero() {
-			entry.SubmittedAt = attempt.SubmittedAt
-		}
-		if !attempt.ResponseAt.IsZero() {
-			entry.UpstreamResponseAt = attempt.ResponseAt
-		}
-	}
+	end := entry.CompletedAt
 	if !entry.Completed {
-		entry.DurationMS = milliseconds(time.Since(entry.Time))
+		end = time.Now()
+	}
+	entry.Duration = end.Sub(entry.Time)
+	if !entry.ReturnedAt.IsZero() {
+		entry.ReturnDuration = end.Sub(entry.ReturnedAt)
+	}
+	for i := range entry.Attempts {
+		attempt := &entry.Attempts[i]
+		if i == 0 {
+			entry.SubmittedAt = attempt.SubmittedAt
+		} else {
+			attempt.RetryGap = attempt.SubmittedAt.Sub(entry.Attempts[i-1].FinishedAt)
+			entry.RetryGap += attempt.RetryGap
+		}
+		finish := attempt.FinishedAt
+		if finish.IsZero() {
+			finish = end
+		}
+		attempt.Duration = finish.Sub(attempt.SubmittedAt)
+		attempt.HeaderWait = attempt.Duration
+		if !attempt.ResponseAt.IsZero() {
+			attempt.HeaderWait = attempt.ResponseAt.Sub(attempt.SubmittedAt)
+			attempt.ReadDuration = finish.Sub(attempt.ResponseAt)
+		}
+		entry.UpstreamResponseAt = attempt.ResponseAt
+		entry.UpstreamDuration += attempt.Duration
+		entry.HeaderWait += attempt.HeaderWait
 	}
 	return entry
 }
@@ -165,27 +220,30 @@ func stamp(value time.Time) any {
 
 func (record *RequestRecord) LogFields() map[string]any {
 	entry := record.snapshot()
-	var submitted, responded time.Time
 	attempts := make([]map[string]any, 0, len(entry.Attempts))
 	for _, attempt := range entry.Attempts {
-		if submitted.IsZero() {
-			submitted = attempt.SubmittedAt
-		}
-		if !attempt.ResponseAt.IsZero() {
-			responded = attempt.ResponseAt
-		}
-		attempts = append(attempts, map[string]any{"attempt": attempt.Number, "status": attempt.Status, "request_id": attempt.RequestID, "trace_id": attempt.TraceID, "submitted_at": stamp(attempt.SubmittedAt), "response_at": stamp(attempt.ResponseAt), "finished_at": stamp(attempt.FinishedAt)})
+		attempts = append(attempts, map[string]any{
+			"attempt": attempt.Number, "status": attempt.Status, "request_id": attempt.RequestID, "trace_id": attempt.TraceID,
+			"submitted_at": stamp(attempt.SubmittedAt), "response_at": stamp(attempt.ResponseAt), "finished_at": stamp(attempt.FinishedAt),
+		})
 	}
 	var responseCompleted any
-	if !entry.ReturnedAt.IsZero() {
+	if !entry.ReturnedAt.IsZero() && !entry.Interrupted() {
 		responseCompleted = stamp(entry.CompletedAt)
 	}
-	fields := map[string]any{"received_at": stamp(entry.Time), "upstream_submitted_at": stamp(submitted), "upstream_response_at": stamp(responded), "response_started_at": stamp(entry.ReturnedAt), "response_completed_at": responseCompleted, "completed_at": stamp(entry.CompletedAt), "duration_ms": entry.DurationMS, "mask_duration_ms": entry.MaskDurationMS, "masked": entry.Masked, "upstream_attempts": attempts}
-	if !submitted.IsZero() {
-		fields["before_upstream_ms"] = milliseconds(submitted.Sub(entry.Time))
+	fields := map[string]any{
+		"received_at": stamp(entry.Time), "upstream_submitted_at": stamp(entry.SubmittedAt), "upstream_response_at": stamp(entry.UpstreamResponseAt),
+		"response_started_at": stamp(entry.ReturnedAt), "response_completed_at": responseCompleted, "completed_at": stamp(entry.CompletedAt),
+		"duration_ms": milliseconds(entry.Duration), "mask_duration_ms": milliseconds(entry.MaskDuration), "masked": entry.Masked, "upstream_attempts": attempts,
 	}
-	if !responded.IsZero() && !entry.ReturnedAt.IsZero() {
-		fields["after_upstream_headers_ms"] = milliseconds(entry.ReturnedAt.Sub(responded))
+	if !entry.SubmittedAt.IsZero() {
+		fields["before_upstream_ms"] = milliseconds(entry.SubmittedAt.Sub(entry.Time))
+		fields["upstream_duration_ms"] = milliseconds(entry.UpstreamDuration)
+		fields["upstream_wait_ms"] = milliseconds(entry.HeaderWait)
+		fields["retry_gap_ms"] = milliseconds(entry.RetryGap)
+	}
+	if !entry.UpstreamResponseAt.IsZero() && !entry.ReturnedAt.IsZero() {
+		fields["after_upstream_headers_ms"] = milliseconds(entry.ReturnedAt.Sub(entry.UpstreamResponseAt))
 	}
 	return fields
 }
@@ -203,7 +261,7 @@ func (record *RequestRecord) Wrap(w http.ResponseWriter) http.ResponseWriter {
 func (w *observedWriter) WriteHeader(status int) {
 	if status >= 200 && !w.sent {
 		w.sent = true
-		w.record.Returned()
+		w.record.Returned(status)
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

@@ -2,8 +2,296 @@ package mask
 
 import "html/template"
 
-var dashboardPage = template.Must(template.New("masking").Funcs(template.FuncMap{"reason": auditEntry.description, "usageURL": usageURL, "clock": clock, "stamp": stamp, "shortClock": shortClock}).Parse(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>请求记录 · Guard</title><script src="/guard/app.js" defer></script><style>:root{color-scheme:light dark;font:14px/1.4 system-ui,sans-serif;--ink:#172d29;--soft:#63716d;--line:#d8e2dd;--paper:#f5f8f6;--card:#fff;--accent:#14634f}
-@media(prefers-color-scheme:dark){:root{--ink:#e2ede7;--soft:#a5b9ae;--line:#354c43;--paper:#111d18;--card:#182921;--accent:#9cdbc6}}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}main{max-width:1240px;margin:auto;padding:20px clamp(12px,3vw,32px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:12px}h1{font-size:1.35rem;margin:0}small,time,.meta,.pager{color:var(--soft)}.status{color:var(--accent);font-size:.85rem}.stats{display:flex;gap:24px;margin:14px 0}.stats>div{display:flex;align-items:baseline;gap:8px}dt{font-size:.8rem;color:var(--soft)}dd{margin:0;font-size:1.15rem;font-weight:600;font-variant-numeric:tabular-nums}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0}.toolbar label{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:.8rem}select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:4px 8px}button{cursor:pointer}button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.pager{display:flex;align-items:center;gap:14px;font-size:.8rem;margin:8px 0}.pager a{font:inherit}.pager span:first-child{margin-right:auto}.paused{font-size:.8rem;color:var(--soft)}details{margin:4px 0;border:1px solid var(--line);border-radius:5px;background:var(--card);overflow:hidden}summary{padding:7px 10px;cursor:pointer;font-size:.8rem}summary strong{margin:0 8px}.summary-content{display:inline;line-height:1.5}.summary-content>code,.summary-content>a{margin-left:8px}summary time{font-size:.75rem}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}summary a{font-size:.75rem;overflow-wrap:anywhere}.meta{font-size:.72rem;padding:4px 10px 8px;overflow-wrap:anywhere}.scroll,.correlation{overflow-x:auto;padding:0 10px 10px}table{border-collapse:collapse;width:100%;font-size:.8rem}th,td{text-align:left;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px solid var(--line)}th{color:var(--soft);font-weight:500;white-space:nowrap}td small{display:inline-block;margin-left:4px;font-size:.68rem}code{font-size:.75rem;overflow-wrap:anywhere}.matches{table-layout:fixed}.matches th:nth-child(1){width:13%}.matches th:nth-child(2){width:37%}.matches th:nth-child(3){width:43%}.matches th:nth-child(4){width:7%}.reveal-control{display:inline-block;margin-left:4px;vertical-align:middle}.eye{margin-left:4px;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;padding:2px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--soft)}.eye:hover{color:var(--accent)}.eye svg{width:15px;height:15px}.original code{white-space:pre-wrap}.correlation table{font-size:.75rem}.correlation code{user-select:all}.correlation th:nth-child(2),.correlation th:nth-child(3){width:45px}.correlation p,.omitted,.empty{font-size:.8rem;color:var(--soft)}.omitted{padding:0 10px 10px}.empty{padding:14px 0}.timeline{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0;padding:0 10px 10px}.timeline dt{font-size:.7rem}.timeline dd{font-size:.75rem;font-weight:400;margin:2px 0 0}.timeline time{font-variant-numeric:tabular-nums}.duration{font-variant-numeric:tabular-nums;color:var(--soft)}.correlation td small{display:block;margin:2px 0 0}.count{font-variant-numeric:tabular-nums}p{margin:0}@media(max-width:600px){main{padding:14px 12px}header{align-items:flex-start}.status{font-size:.75rem;max-width:45%}.stats{gap:18px}.toolbar{gap:8px}.pager{gap:10px}summary{padding:6px 8px}summary strong{margin:0 5px}.summary-content>a{display:block;margin-left:14px}.meta{padding:4px 8px 7px}.scroll,.correlation{padding:0 8px 8px}th,td{padding-right:5px}.matches{font-size:.72rem}.matches code{font-size:.68rem}.matches th:nth-child(1){width:15%}.matches th:nth-child(2){width:31%}.matches th:nth-child(3){width:44%}.matches th:nth-child(4){width:10%}td small{display:block;margin-left:0}.correlation code{font-size:.7rem}}
-.request-table{table-layout:fixed;min-width:1030px}.request-table th:nth-child(1){width:105px}.request-table th:nth-child(2){width:58px}.request-table th:nth-child(3){width:150px}.request-table th:nth-child(4){width:68px}.request-table th:nth-child(5){width:80px}.request-table th:nth-child(6){width:76px}.request-table th:nth-child(7){width:135px}.request-table th:nth-child(8){width:270px}.request-table th:nth-child(9){width:55px}.request-table tbody tr{cursor:pointer}.request-table tbody tr:hover{background:color-mix(in srgb,var(--accent) 9%,var(--card))}.request-table td{vertical-align:middle;padding:6px 8px 6px 0}.request-table button{padding:2px 6px}.request-table .path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.numeric{text-align:right;font-variant-numeric:tabular-nums}.table-wrap{overflow-x:auto;border-top:1px solid var(--line)}dialog{width:min(1120px,calc(100vw - 24px));max-height:90vh;overflow:auto;padding:16px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#0008}dialog header{margin-bottom:12px}dialog h2{margin:0;font-size:1.1rem}.feed-status{min-height:1.4em;font-size:.8rem;color:var(--soft)}.page-footer{display:flex;align-items:center;gap:12px;margin:10px 0}.page-footer span{margin-right:auto}.key-table{min-width:760px}.key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.key-form label{display:flex;flex-direction:column;gap:5px}.key-form input{font:inherit;padding:6px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px}.tabs{display:flex;gap:8px;margin:12px 0}.tabs button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}@media(max-width:600px){dialog{padding:12px}.key-form{grid-template-columns:1fr}}
-</style></head><body><main data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}"><header><div><h1>Guard</h1><small>请求记录与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div></header>{{template "guard-stats" .}}<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button><button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div><section id="requests-view"><form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}"><label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label><label>自动刷新<select name="refresh" aria-label="自动刷新间隔"><option value="0" {{if eq .Refresh 0}}selected{{end}}>关闭</option><option value="5" {{if eq .Refresh 5}}selected{{end}}>5 秒</option><option value="10" {{if eq .Refresh 10}}selected{{end}}>10 秒</option><option value="30" {{if eq .Refresh 30}}selected{{end}}>30 秒</option><option value="60" {{if eq .Refresh 60}}selected{{end}}>60 秒</option><option value="120" {{if eq .Refresh 120}}selected{{end}}>2 分钟</option><option value="300" {{if eq .Refresh 300}}selected{{end}}>5 分钟</option></select></label><label>每页<select name="page_size" aria-label="每页条数"><option value="50" {{if eq .PageSize 50}}selected{{end}}>50</option><option value="100" {{if eq .PageSize 100}}selected{{end}}>100</option><option value="200" {{if eq .PageSize 200}}selected{{end}}>200</option></select></label><button type="submit">手动刷新</button></form><p id="feed-status" class="feed-status" role="status"></p><div class="table-wrap"><table class="request-table"><thead><tr><th>收到请求（UTC）</th><th>方法</th><th>接口</th><th>状态</th><th class="numeric">耗时 ms</th><th>处理结果</th><th>Key</th><th>upstream request_id</th><th></th></tr></thead><tbody id="guard-rows">{{template "guard-rows" .}}</tbody></table></div><div class="page-footer"><span id="feed-count">共 {{.Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</span><button type="button" id="previous-page" {{if eq .Page 1}}disabled{{end}}>上一页</button><button type="button" id="next-page" {{if eq .Page .Pages}}disabled{{end}}>下一页</button></div></section><section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p><div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>启用</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead><tbody id="key-rows"></tbody></table></div></section><form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form><dialog id="request-modal"><header><h2>请求详情</h2><button type="button" data-refresh-detail>刷新详情</button><button type="button" data-close="request-modal">关闭</button></header><p id="detail-status" class="feed-status" role="status"></p><div id="request-details"></div></dialog><dialog id="key-modal"><header><h2>Key 设置</h2><button type="button" data-close="key-modal">关闭</button></header><form id="key-form" class="key-form"><input type="hidden" name="id"><label>Key<input name="maskedKey" readonly></label><label>名称<input name="label" maxlength="64"></label><label>启用<select name="enabled"><option value="true">启用</option><option value="false">禁用</option></select></label><label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" required></label><label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog></main></body></html>{{define "guard-rows"}}{{range .Rows}}<tr data-request-id="{{.RequestID}}" data-completed="{{.Completed}}" tabindex="0"><td><time title="{{stamp .Time}}">{{shortClock .Time}}</time></td><td>{{.Method}}</td><td class="path">{{.Path}}</td><td>{{if .Status}}{{.Status}}{{else}}处理中{{end}}</td><td class="numeric">{{printf "%.1f" .DurationMS}}</td><td>{{reason .}}</td><td>{{.APIKey}}</td><td>{{if .PrimaryRequestID}}<a href="{{usageURL .PrimaryRequestID}}" target="_blank" rel="noopener noreferrer">{{.PrimaryRequestID}}</a>{{else}}—{{end}}</td><td><button type="button" data-open="{{.RequestID}}">详情</button></td></tr><template data-details-id="{{.RequestID}}"><section class="request-detail" data-request-id="{{.RequestID}}"><div class="meta">{{.Method}} {{.Path}} · Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}} · {{.Outcome}}</div><dl class="timeline"><div><dt>收到用户请求</dt><dd><time title="{{stamp .Time}}">{{clock .Time}}</time></dd></div><div><dt>首次提交 upstream</dt><dd><time title="{{stamp .SubmittedAt}}">{{clock .SubmittedAt}}</time></dd></div><div><dt>收到 upstream 响应头</dt><dd><time title="{{stamp .UpstreamResponseAt}}">{{clock .UpstreamResponseAt}}</time></dd></div><div><dt>开始返回用户</dt><dd><time title="{{stamp .ReturnedAt}}">{{clock .ReturnedAt}}</time></dd></div><div><dt>发送完成</dt><dd>{{if not .ReturnedAt.IsZero}}<time title="{{stamp .CompletedAt}}">{{clock .CompletedAt}}</time>{{else}}—{{end}}</dd></div><div><dt>总耗时 / Mask 处理</dt><dd>{{printf "%.3f" .DurationMS}} / {{printf "%.3f" .MaskDurationMS}} ms</dd></div></dl><div class="correlation">{{if .Attempts}}<table><thead><tr><th>upstream request_id</th><th>提交（UTC）</th><th>响应头（UTC）</th></tr></thead><tbody>{{range .Attempts}}<tr data-cpa-attempt="{{.Number}}" data-cpa-request-id="{{.RequestID}}"><td>{{if .RequestID}}<a href="{{usageURL .RequestID}}" target="_blank" rel="noopener noreferrer"><code title="{{.TraceID}}">{{.RequestID}}</code></a>{{else if .Status}}upstream 未返回可识别的 request_id{{else}}未收到 upstream 响应{{end}}<small>第 {{.Number}} 次 · {{if .Status}}{{.Status}}{{else}}网络错误{{end}}</small></td><td><time title="{{stamp .SubmittedAt}}">{{clock .SubmittedAt}}</time></td><td><time title="{{stamp .ResponseAt}}">{{clock .ResponseAt}}</time></td></tr>{{end}}</tbody></table>{{else if .Completed}}<p>未收到 upstream 响应</p>{{else}}<p>等待 upstream 响应</p>{{end}}</div>{{if .Matches}}<div class="scroll"><table class="matches"><thead><tr><th>类型</th><th>原值{{if not $.Revealed}}（遮星）{{end}}</th><th>实际替换值</th><th>次数</th></tr></thead><tbody>{{range .Matches}}<tr data-kind="{{.Kind}}"><td>{{.Kind}}<small>{{.Source}}</small></td><td class="original" id="value-{{.RevealID}}"><code>{{if .Revealed}}{{.Full}}{{else}}{{.Original}}{{end}}</code><button class="eye" form="{{if .Revealed}}guard-controls{{else}}reveal-values{{end}}" type="submit" {{if not .Revealed}}name="reveal" value="{{.RevealID}}"{{end}} aria-label="{{if .Revealed}}隐藏完整原值{{else}}查看完整原值{{end}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{{if .Revealed}}<path d="m3 3 18 18"/>{{end}}</svg></button></td><td class="replacement">{{if eq .Action "warn"}}未替换{{else}}<code>{{.Replacement}}</code>{{end}}</td><td class="count">{{.Count}}</td></tr>{{end}}</tbody></table></div>{{end}}{{if .Omitted}}<p class="omitted">另有 {{.Omitted}} 次命中未展开。</p>{{end}}</section></template>{{else}}<tr class="empty"><td colspan="9">{{if eq $.Filter "masked"}}尚无脱敏记录。{{else}}尚无匹配请求。{{end}}</td></tr>{{end}}{{end}}{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>已记录请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`))
+var dashboardPage = template.Must(template.New("masking").Funcs(template.FuncMap{
+	"reason": auditEntry.description, "usageURL": usageURL, "clock": clock, "stamp": stamp,
+	"shortClock": shortClock, "seconds": seconds, "interval": interval,
+}).Parse(dashboardLayout + dashboardRows + dashboardDetails))
+
+const dashboardLayout = `<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>请求记录 · Guard</title><script src="/guard/app.js" defer></script>
+<style>
+:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif;--ink:#172d29;--soft:#536961;--line:#d9e4df;--paper:#f5f8f6;--card:#fff;--accent:#11664e;--tint:#e7f3ed;--warn:#a44222}
+@media(prefers-color-scheme:dark){:root{--ink:#e2ede7;--soft:#a5b9ae;--line:#354c43;--paper:#111d18;--card:#182921;--accent:#98dfc5;--tint:#203e33;--warn:#ffba8b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink)}
+main{max-width:1480px;margin:auto;padding:20px clamp(12px,2.5vw,36px)}
+header,.tabs,.toolbar,.page-footer,.meta>div{display:flex;align-items:center;gap:10px}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}
+header>:first-child,.page-footer span{margin-right:auto}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:1.5rem}
+h2{font-size:1.15rem}
+h3{font-size:.98rem;margin-bottom:8px}
+small,time,dt,.feed-status,.paused,.meta p,.page-footer{color:var(--soft)}
+small,dt,.feed-status,.paused,.meta p{font-size:.86rem}
+time,dd,.numeric,.count,.page-footer{font-variant-numeric:tabular-nums}
+dd{font-size:1.18rem;font-weight:600}
+.status,.marked,a{color:var(--accent)}
+.status{font-size:.9rem;text-align:right;margin-right:8px}
+.stats{display:flex;gap:clamp(14px,3vw,44px);margin:16px 0}
+.stats>div{display:flex;align-items:baseline;gap:8px}
+.tabs{margin:16px 0 12px;gap:6px}
+.tabs button[aria-pressed="true"]{background:var(--tint);color:var(--accent);border-color:transparent;font-weight:600}
+.toolbar{flex-wrap:wrap;margin:12px 0}
+.toolbar label{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:.9rem}
+select,button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer;font-size:.92rem}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{text-decoration:none}
+a:hover{text-decoration:underline}
+.feed-status:not(:empty){margin:8px 0;color:var(--warn)}
+.page-footer{margin:12px 0;font-size:.9rem}
+.table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:9px}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;vertical-align:middle;padding:9px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:500;white-space:nowrap;background:var(--paper)}
+tr:last-child td{border-bottom:none}
+td small{display:block}
+code{font-size:.88rem;overflow-wrap:anywhere}
+.numeric{text-align:right;white-space:nowrap}
+.request-table{table-layout:fixed}
+.request-table th:nth-child(1){width:116px}
+.request-table th:nth-child(2){width:62px}
+.request-table th:nth-child(3){width:14%}
+.request-table th:nth-child(4){width:56px}
+.request-table th.numeric{width:98px}
+.request-table th:nth-child(8){width:104px}
+.request-table th:nth-child(9){width:122px}
+.request-table th:last-child{width:63px}
+.request-table tbody tr[data-request-id]{cursor:pointer}
+.request-table tbody tr:hover{background:var(--tint)}
+.request-table td{padding-block:7px}
+.request-table button{padding:3px 8px}
+.path,.request-table a,.key{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.request-table .path{display:table-cell}
+.result{font-weight:550}
+.result[data-state="live"]{color:var(--accent)}
+.result[data-state="error"]{color:var(--warn)}
+.marked{margin-left:6px}
+.request-table .marked{display:block;margin:0}
+.empty td{text-align:center;padding:28px;color:var(--soft)}
+dialog{width:min(1120px,calc(100vw - 24px));max-width:none;max-height:92dvh;overflow:auto;padding:20px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+dialog::backdrop{background:#06181180}
+dialog header{margin-bottom:16px}
+.meta>div{flex-wrap:wrap;gap:6px 12px;overflow-wrap:anywhere}
+.meta p{overflow-wrap:anywhere;margin-top:5px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);padding:15px 0;background:var(--paper);border:1px solid var(--line);border-radius:9px;margin:18px 0}
+.summary>div{padding:0 18px}
+.summary>div+div{border-left:1px solid var(--line)}
+.summary dd{font-size:1.38rem;margin-top:3px;letter-spacing:-.02em}
+.summary>div:first-child dd{color:var(--accent)}
+.summary .muted{font-size:1rem;color:var(--soft);font-weight:400;line-height:2.07rem}
+.steps{display:flex;list-style:none;margin:0;padding:0;gap:12px}
+.steps li{flex:1;position:relative;padding-top:18px}
+.steps li:before,.steps li:not(:last-child):after{content:"";position:absolute;background:var(--line);top:5px;height:2px;left:0;width:calc(100% + 12px)}
+.steps li:before{top:1px;height:10px;width:10px;border-radius:50%;background:var(--accent);z-index:1}
+.steps li.stopped:before{background:var(--warn)}
+.steps li.stopped strong{color:var(--warn)}
+.steps strong,.steps time,.steps small{display:block}
+.steps strong{font-size:.94rem;font-weight:550}
+.steps time{font-size:.88rem;margin:2px 0 5px}
+.steps small{font-variant-numeric:tabular-nums}
+.steps b{color:var(--ink);font-weight:550;white-space:nowrap}
+.correlation,.scroll{margin-top:22px}
+.correlation table{font-size:.86rem}
+.correlation td{font-variant-numeric:tabular-nums}
+.correlation code{user-select:all}
+.correlation time{white-space:nowrap}
+.correlation p,.omitted{font-size:.9rem;color:var(--soft);margin-bottom:8px}
+.matches{table-layout:fixed}
+.matches th:nth-child(1){width:15%}
+.matches th:nth-child(2){width:35%}
+.matches th:nth-child(3){width:42%}
+.matches th:nth-child(4){width:8%}
+.eye{margin-left:5px;vertical-align:middle;display:inline-flex;padding:3px;color:var(--soft)}
+.eye svg{width:16px;height:16px}
+.original code{white-space:pre-wrap}
+.key-table{min-width:760px}
+#key-modal{width:min(640px,calc(100vw - 24px))}
+.key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.key-form label{display:flex;flex-direction:column;gap:5px}
+.key-form input{min-width:0}
+@media(max-width:1090px){
+.request-table,.request-table tbody{display:block}
+.request-table thead,.correlation thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.request-table tbody tr[data-request-id]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:center;gap:6px 12px;border-bottom:1px solid var(--line);padding:12px}
+.request-table td{padding:0;border:none;min-width:0}
+.request-table .path{display:block;grid-column:1/3;grid-row:1;font-weight:600}
+.request-table .method{display:none}
+.request-table .path:before{content:attr(data-method) " "}
+.request-table .http{grid-column:3;grid-row:1;text-align:right}
+.request-table .action{grid-column:4;grid-row:1}
+.request-table .received{grid-column:1/3;grid-row:2}
+.request-table .outcome{grid-column:3/5;grid-row:2;text-align:right}
+.request-table .marked{display:inline;margin-left:4px}
+.request-table .numeric{grid-row:3;text-align:left}
+.request-table .numeric:before{content:attr(data-label);display:block;color:var(--soft);font-size:.82rem}
+.request-table .numeric:nth-child(7){grid-column:3/5}
+.request-table .key-cell{grid-column:1/2}
+.request-table .link-cell{grid-column:2/5;text-align:right}
+.correlation table,.correlation tbody{display:block}
+.correlation tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.correlation td{border:none;padding:0;text-align:left}
+.correlation .identity{grid-column:1/-1}
+.correlation .identity small{margin-bottom:2px}
+.correlation td[data-label]:before{display:block;content:attr(data-label);font-size:.8rem;color:var(--soft)}
+}
+@media(max-width:760px){
+main{padding:14px 12px}
+.status{font-size:.8rem;margin:0}
+.status small{display:none}
+.stats{justify-content:space-between}
+.stats>div{display:block}
+.toolbar{gap:8px}
+select,button{padding:5px 7px}
+.page-footer{gap:6px;font-size:.82rem}
+dialog{padding:14px}
+dialog header{gap:6px}
+.summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 0;row-gap:12px}
+.summary>div{padding:0 10px}
+.summary>div:nth-child(3){border-left:none}
+.summary dd{font-size:1.14rem}
+.steps{flex-direction:column;gap:0}
+.steps li{display:grid;grid-template-columns:1fr auto;align-items:center;padding:0 0 12px 18px}
+.steps time{margin:0}
+.steps small{grid-column:1/-1;margin-top:2px}
+.steps li:not(:last-child):after{left:4px;width:2px;height:100%}
+.steps li:before{top:5px}
+.correlation,.scroll{margin-top:14px}
+.correlation time{font-size:.8rem}
+.key-form{grid-template-columns:1fr}
+.matches th,.matches td{padding:6px 3px;font-size:.8rem;overflow-wrap:anywhere}
+.matches code{font-size:.8rem}
+.matches th:nth-child(1){width:18%}
+.matches th:nth-child(2){width:32%}
+.matches th:nth-child(3){width:38%}
+.matches th:nth-child(4){width:12%}
+}
+</style></head>
+<body><main data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
+<header><div><h1>Guard</h1><small>请求记录与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
+<form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
+{{template "guard-stats" .}}
+<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button><button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div>
+<section id="requests-view">
+<form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}">
+<label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
+<label>自动刷新<select name="refresh" aria-label="自动刷新间隔"><option value="0" {{if eq .Refresh 0}}selected{{end}}>关闭</option><option value="5" {{if eq .Refresh 5}}selected{{end}}>5 秒</option><option value="10" {{if eq .Refresh 10}}selected{{end}}>10 秒</option><option value="30" {{if eq .Refresh 30}}selected{{end}}>30 秒</option><option value="60" {{if eq .Refresh 60}}selected{{end}}>60 秒</option><option value="120" {{if eq .Refresh 120}}selected{{end}}>2 分钟</option><option value="300" {{if eq .Refresh 300}}selected{{end}}>5 分钟</option></select></label>
+<label>每页<select name="page_size" aria-label="每页条数"><option value="50" {{if eq .PageSize 50}}selected{{end}}>50</option><option value="100" {{if eq .PageSize 100}}selected{{end}}>100</option><option value="200" {{if eq .PageSize 200}}selected{{end}}>200</option></select></label><button type="submit">手动刷新</button></form>
+<p id="feed-status" class="feed-status" role="status"></p>
+<div class="table-wrap"><table class="request-table"><thead><tr><th>收到请求（UTC）</th><th>方法</th><th>接口</th><th>HTTP</th>
+<th class="numeric">总耗时</th>
+<th class="numeric" title="各次提交到读取结束的耗时之和，不含重试间隔">上游耗时</th>
+<th class="numeric" title="各次提交到收到响应头或中断的等待时间之和">等待响应头</th><th>处理结果</th><th>Key</th><th>upstream request_id</th><th></th></tr></thead>
+<tbody id="guard-rows">{{template "guard-rows" .}}</tbody></table></div>
+<div class="page-footer"><span id="feed-count">共 {{.Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</span><button type="button" id="previous-page" {{if eq .Page 1}}disabled{{end}}>上一页</button><button type="button" id="next-page" {{if eq .Page .Pages}}disabled{{end}}>下一页</button></div>
+</section>
+<section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
+<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>启用</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead>
+<tbody id="key-rows"></tbody></table></div>
+</section>
+<form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form>
+<dialog id="request-modal">
+<header><h2>请求详情</h2><button type="button" data-refresh-detail>刷新详情</button><button type="button" data-close="request-modal">关闭</button></header>
+<p id="detail-status" class="feed-status" role="status"></p><div id="request-details"></div></dialog>
+<dialog id="key-modal">
+<header><h2>Key 设置</h2><button type="button" data-close="key-modal">关闭</button></header>
+<form id="key-form" class="key-form"><input type="hidden" name="id">
+<label>Key<input name="maskedKey" readonly></label>
+<label>名称<input name="label" maxlength="64"></label>
+<label>启用<select name="enabled"><option value="true">启用</option><option value="false">禁用</option></select></label>
+<label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" required></label>
+<label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
+</main></body></html>
+{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`
+
+const dashboardRows = `
+{{define "result"}}<span class="result" data-state="{{if not .Completed}}live{{else if or .Interrupted (ge .Status 400)}}error{{else}}done{{end}}">{{reason .}}</span>{{if .Masked}}<small class="marked">已脱敏</small>{{else if .Warned}}<small class="marked">仅提醒</small>{{end}}{{end}}
+{{define "upstream-duration"}}{{if .Attempts}}{{seconds .UpstreamDuration}}{{else}}—{{end}}{{end}}
+{{define "guard-rows"}}{{range .Rows}}
+<tr data-request-id="{{.RequestID}}" data-completed="{{.Completed}}" tabindex="0">
+<td class="received"><time title="{{stamp .Time}}">{{shortClock .Time}}</time></td>
+<td class="method">{{.Method}}</td><td class="path" data-method="{{.Method}}" title="{{.Path}}">{{.Path}}</td>
+<td class="http">{{if .Status}}{{.Status}}{{else}}—{{end}}</td>
+<td class="numeric" data-label="总耗时">{{seconds .Duration}}</td>
+<td class="numeric" data-label="上游耗时">{{template "upstream-duration" .}}</td>
+<td class="numeric" data-label="等待响应头">{{if .Attempts}}{{seconds .HeaderWait}}{{else}}—{{end}}</td>
+<td class="outcome">{{template "result" .}}</td>
+<td class="key-cell"><span class="key" title="{{.APIKey}}">{{.APIKey}}</span></td>
+<td class="link-cell">{{if .PrimaryRequestID}}<a href="{{usageURL .PrimaryRequestID}}" target="_blank" rel="noopener noreferrer" title="{{.PrimaryRequestID}}">{{.PrimaryRequestID}}</a>{{else}}—{{end}}</td>
+<td class="action"><button type="button" data-open="{{.RequestID}}">详情</button></td>
+</tr>
+<template data-details-id="{{.RequestID}}"><section class="request-detail" data-request-id="{{.RequestID}}">
+<div class="meta">
+<div><strong>{{.Method}} {{.Path}}</strong>{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{template "result" .}}</div>
+<p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}</p>
+</div>
+{{template "timing" .}}
+{{template "attempts" .}}
+{{if .Matches}}<div class="scroll"><h3>脱敏明细</h3>
+<table class="matches"><thead><tr><th>类型</th><th>原值</th><th>实际替换值</th><th>次数</th></tr></thead><tbody>{{range .Matches}}<tr data-kind="{{.Kind}}"><td>{{.Kind}}<small>{{.Source}}</small></td>
+<td class="original" id="value-{{.RevealID}}"><code>{{if .Revealed}}{{.Full}}{{else}}{{.Original}}{{end}}</code><button class="eye" form="{{if .Revealed}}guard-controls{{else}}reveal-values{{end}}" type="submit" {{if not .Revealed}}name="reveal" value="{{.RevealID}}"{{end}} aria-label="{{if .Revealed}}隐藏完整原值{{else}}查看完整原值{{end}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{{if .Revealed}}<path d="m3 3 18 18"/>{{end}}</svg></button></td>
+<td class="replacement">{{if eq .Action "warn"}}未替换{{else}}<code>{{.Replacement}}</code>{{end}}</td>
+<td class="count">{{.Count}}</td></tr>{{end}}</tbody></table></div>{{end}}{{if .Omitted}}<p class="omitted">另有 {{.Omitted}} 次命中未展开。</p>{{end}}</section></template>
+{{else}}<tr class="empty"><td colspan="11">{{if eq $.Filter "masked"}}尚无脱敏记录。{{else}}尚无匹配请求。{{end}}</td></tr>{{end}}{{end}}
+
+`
+
+const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{clock .}}</time>{{end}}
+{{define "timing"}}
+<div class="timeline">
+<dl class="summary">
+<div><dt>{{if .Completed}}总耗时{{else}}已耗时{{end}}</dt><dd>{{seconds .Duration}}</dd></div>
+<div title="从提交到读取结束，多次尝试累加，不含重试间隔"><dt>上游耗时</dt><dd>{{template "upstream-duration" .}}</dd></div>
+<div title="收到用户请求到开始写回响应头"><dt>开始回传用时</dt><dd>{{interval .Time .ReturnedAt}}</dd></div>
+<div><dt>Mask 处理</dt>{{if .MaskProcessed}}<dd>{{seconds .MaskDuration}}</dd>{{else}}<dd class="muted">{{if or .Completed .Attempts}}未执行{{else}}—{{end}}</dd>{{end}}</div>
+</dl>
+<h3>请求时间线 · UTC</h3>
+<ol class="steps">
+<li><strong>收到用户请求</strong>{{template "timestamp" .Time}}</li>
+{{if .Attempts}}
+<li><strong>首次提交上游</strong>{{template "timestamp" .SubmittedAt}}<small>提交前 <b>{{interval .Time .SubmittedAt}}</b></small></li>
+{{if not .UpstreamResponseAt.IsZero}}
+<li><strong>收到上游响应头</strong>{{template "timestamp" .UpstreamResponseAt}}<small>{{if gt (len .Attempts) 1}}含重试{{else}}等待响应头{{end}} <b>{{interval .SubmittedAt .UpstreamResponseAt}}</b></small></li>
+{{else if not .Completed}}<li><strong>{{reason .}}</strong><small>累计等待 <b>{{seconds .HeaderWait}}</b></small></li>{{end}}
+{{end}}
+{{if not .ReturnedAt.IsZero}}
+<li><strong>开始回传</strong>{{template "timestamp" .ReturnedAt}}
+{{if not .UpstreamResponseAt.IsZero}}<small>响应头到回传 <b>{{interval .UpstreamResponseAt .ReturnedAt}}</b></small>{{end}}</li>
+{{end}}
+{{if .Completed}}
+<li{{if .Interrupted}} class="stopped"{{end}}><strong>{{if .ReturnedAt.IsZero}}{{reason .}}{{else if .Interrupted}}回传中断{{else}}发送完成{{end}}</strong>{{template "timestamp" .CompletedAt}}
+{{if not .ReturnedAt.IsZero}}<small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small>{{end}}</li>
+{{else if not .ReturnedAt.IsZero}}<li><strong>回传中</strong><small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small></li>{{end}}
+</ol>
+</div>
+{{end}}
+
+{{define "attempts"}}
+<div class="correlation">
+{{if .Attempts}}
+{{$multiple := gt (len .Attempts) 1}}
+<h3>上游请求{{if $multiple}} · {{len .Attempts}} 次尝试{{end}}</h3>
+{{if $multiple}}<p>累计等待响应头 {{seconds .HeaderWait}} · 重试间隔 {{seconds .RetryGap}}</p>{{end}}
+<table><thead><tr><th>upstream request_id</th><th>提交（UTC）</th><th>响应头</th><th>结束</th>
+<th class="numeric">等待响应头</th><th class="numeric" title="流式响应的读取和回传可能同时进行">读取响应</th><th class="numeric">本次耗时</th>
+{{if $multiple}}<th class="numeric">重试间隔</th>{{end}}</tr></thead>
+<tbody>{{range .Attempts}}
+<tr data-cpa-attempt="{{.Number}}" data-cpa-request-id="{{.RequestID}}">
+<td class="identity"><small>第 {{.Number}} 次 · {{if .Status}}HTTP {{.Status}}{{else if .FinishedAt.IsZero}}等待响应头{{else if and (eq $.Outcome "client_cancelled") (eq .Number $.AttemptCount)}}客户端取消{{else}}网络错误{{end}}</small>
+{{if .RequestID}}<a href="{{usageURL .RequestID}}" target="_blank" rel="noopener noreferrer"><code title="{{.TraceID}}">{{.RequestID}}</code></a>{{else if .Status}}upstream 未返回可识别的 request_id{{else}}—{{end}}</td>
+<td data-label="提交（UTC）">{{template "timestamp" .SubmittedAt}}</td>
+<td data-label="响应头">{{template "timestamp" .ResponseAt}}</td>
+<td data-label="结束">{{template "timestamp" .FinishedAt}}</td>
+<td data-label="等待响应头" class="numeric">{{seconds .HeaderWait}}</td>
+<td data-label="读取响应" class="numeric">{{if .ResponseAt.IsZero}}—{{else}}{{seconds .ReadDuration}}{{end}}</td>
+<td data-label="本次耗时" class="numeric">{{seconds .Duration}}</td>
+{{if $multiple}}<td data-label="重试间隔" class="numeric">{{if eq .Number 1}}—{{else}}{{seconds .RetryGap}}{{end}}</td>{{end}}
+</tr>{{end}}</tbody></table>
+{{else if .Completed}}<p>未提交上游</p>{{else}}<p>尚未提交上游</p>{{end}}
+</div>
+{{end}}`

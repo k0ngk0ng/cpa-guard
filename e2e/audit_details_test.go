@@ -88,7 +88,7 @@ func TestAuditShowsMaskedOriginalAndActualReplacement(t *testing.T) {
 	if n != 200 {
 		t.Fatal(n)
 	}
-	check(t, page, "原值（遮星）", "实际替换值", "继续转发")
+	check(t, page, "<th>原值</th>", "实际替换值", "继续转发")
 	rows := detailRows(t, page)
 	if len(rows) != 4 {
 		t.Fatal("missing per-value replacement rows", len(rows))
@@ -205,7 +205,7 @@ func TestUnifiedDashboardWorksWithMaskDisabled(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{}`)
 	})
-	if n, out := adminPage(t, f, ""); n != 401 || strings.Contains(out, "invalid API key") {
+	if n, out := adminPage(t, f, ""); n != 200 || !strings.Contains(out, "/guard/login") || strings.Contains(out, "invalid API key") {
 		t.Fatal("dashboard fell through into CPA authentication", n, out)
 	}
 	n, page := adminPage(t, f, "admin-test-password")
@@ -213,7 +213,7 @@ func TestUnifiedDashboardWorksWithMaskDisabled(t *testing.T) {
 		t.Fatal("dashboard unavailable while masking disabled", n)
 	}
 	req, _ := http.NewRequest("GET", f.url+"/guard/", nil)
-	req.SetBasicAuth("admin", "admin-test-password")
+	req.AddCookie(adminCookie(t, f))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

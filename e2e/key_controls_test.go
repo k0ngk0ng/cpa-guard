@@ -23,7 +23,7 @@ type keyItem struct {
 func listedKeys(t *testing.T, f *fixture) ([]keyItem, string) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", f.url+"/guard/keys", nil)
-	req.SetBasicAuth("admin", "admin-test-password")
+	req.AddCookie(adminCookie(t, f))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func saveKey(t *testing.T, f *fixture, item keyItem, token string) int {
 	req, _ := http.NewRequest("POST", f.url+"/guard/keys", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Guard-CSRF", token)
-	req.SetBasicAuth("admin", "admin-test-password")
+	req.AddCookie(adminCookie(t, f))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

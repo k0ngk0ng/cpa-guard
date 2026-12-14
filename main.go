@@ -969,6 +969,9 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 			if copyErr != nil && incoming.Context().Err() != nil {
 				return status, attempt, "client_cancelled"
 			}
+			if copyErr != nil {
+				return status, attempt, "response_stream_error"
+			}
 			return status, attempt, "retry_budget_exhausted"
 		}
 

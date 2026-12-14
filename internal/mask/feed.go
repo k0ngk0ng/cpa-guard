@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 )
 
 //go:embed dashboard.js
@@ -56,16 +57,20 @@ func (g *processor) dashboardData(w http.ResponseWriter, r *http.Request) {
 	}
 	response := feedResponse{RowsHTML: rows.String(), StatsHTML: stats.String(), Total: view.Total, Page: view.Page, Pages: view.Pages}
 	if request.Focus != "" {
-		all := g.audit.view("", 1, journalSize, "all")
-		response.FocusExpired = true
-		for _, entry := range all.Rows {
-			if entry.RequestID == request.Focus {
-				all.Rows = []auditEntry{entry}
-				if dashboardPage.ExecuteTemplate(&focus, "guard-rows", all) == nil {
-					response.FocusHTML, response.FocusExpired = focus.String(), false
-				}
-				break
+		matches := func(entry auditEntry) bool { return entry.RequestID == request.Focus }
+		index := slices.IndexFunc(view.Rows, matches)
+		if index < 0 {
+			view = g.audit.view("", 1, journalSize, "all")
+			index = slices.IndexFunc(view.Rows, matches)
+		}
+		response.FocusExpired = index < 0
+		if !response.FocusExpired {
+			view.Rows = view.Rows[index : index+1]
+			if dashboardPage.ExecuteTemplate(&focus, "guard-rows", view) != nil {
+				http.Error(w, "unable to render request detail", http.StatusInternalServerError)
+				return
 			}
+			response.FocusHTML = focus.String()
 		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

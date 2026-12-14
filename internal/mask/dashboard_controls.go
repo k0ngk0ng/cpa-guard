@@ -1,8 +1,10 @@
 package mask
 
 import (
+	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 type dashboardSettings struct {
@@ -38,4 +40,18 @@ func (settings dashboardSettings) url(page int) string {
 
 func usageURL(requestID string) string {
 	return "/usage/events?" + url.Values{"range": []string{"all"}, "request_id": []string{requestID}}.Encode()
+}
+
+func seconds(duration time.Duration) string {
+	if duration > 0 && duration < time.Millisecond {
+		return "<0.001 秒"
+	}
+	return fmt.Sprintf("%.3f 秒", duration.Seconds())
+}
+
+func interval(from, to time.Time) string {
+	if from.IsZero() || to.IsZero() {
+		return "—"
+	}
+	return seconds(to.Sub(from))
 }

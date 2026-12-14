@@ -2,8 +2,6 @@ package mask
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -35,7 +33,9 @@ type auditEntry struct {
 	Masked, Warned                                    bool
 	AttemptCount                                      int
 	ReturnedAt, CompletedAt                           time.Time
-	DurationMS, MaskDurationMS                        float64
+	MaskProcessed                                     bool
+	Duration, MaskDuration, ReturnDuration            time.Duration
+	UpstreamDuration, HeaderWait, RetryGap            time.Duration
 }
 
 type auditTrail struct {
@@ -91,7 +91,7 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 		a.originalBytes += e.originalBytes
 		if action == "masked" {
 			a.masked++
-		} else if action == "warned" {
+		} else if action == "warned" && !e.Masked {
 			a.warned++
 		}
 		if a.journal != nil {
@@ -186,21 +186,11 @@ func (a *auditTrail) view(reveal string, page, pageSize int, filter string) audi
 }
 
 func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !g.adminEnabled {
-		http.NotFound(w, r)
-		return
-	}
-	user, password, ok := r.BasicAuth()
-	sum := sha256.Sum256([]byte(password))
-	if !ok || user != "admin" || subtle.ConstantTimeCompare(sum[:], g.adminHash[:]) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="Pagor Mask", charset="UTF-8"`)
-		http.Error(w, "authentication required", 401)
+	if !g.authenticateDashboard(w, r) {
 		return
 	}
 	if r.URL.Path == "/guard/app.js" && r.Method == http.MethodGet {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(dashboardScript)
 		return
 	}
@@ -221,12 +211,10 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	reveal := ""
 	parameters := r.URL.Query()
 	if r.Method == http.MethodPost {
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		r.Body = http.MaxBytesReader(w, r.Body, 2048)
 		if r.ParseForm() != nil || len(r.PostForm["reveal"]) != 1 || len(r.PostForm["reveal"][0]) != 26 {
 			http.Error(w, "invalid reveal request", http.StatusBadRequest)
@@ -261,29 +249,50 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 	dashboardPage.Execute(w, view)
 }
 
+func (e auditEntry) Interrupted() bool {
+	return e.Outcome == "client_cancelled" || e.Outcome == "response_stream_error"
+}
+
 func (e auditEntry) description() string {
-	if e.Masked {
-		return "已脱敏"
-	}
-	if e.Warned {
-		return "仅提醒"
-	}
 	if !e.Completed {
+		if !e.ReturnedAt.IsZero() {
+			return "回传中"
+		}
+		if len(e.Attempts) > 0 {
+			last := e.Attempts[len(e.Attempts)-1]
+			if last.FinishedAt.IsZero() {
+				if last.ResponseAt.IsZero() {
+					return "等待响应头"
+				}
+				return "读取响应"
+			}
+		}
 		return "处理中"
 	}
 	switch e.Outcome {
+	case "client_cancelled":
+		return "客户端取消"
+	case "response_stream_error":
+		return "响应中断"
 	case "key_disabled":
 		return "Key 禁用"
 	case "key_rate_limited":
 		return "RPM 限速"
 	case "key_concurrency_limited":
 		return "并发限速"
-	}
-	if e.Outcome == "acl_rejected" {
+	case "acl_rejected":
 		return "ACL 拒绝"
+	case "acl_models":
+		return "本地返回"
+	case "retry_budget_exhausted":
+		return "重试耗尽"
+	case "capacity_full":
+		return "容量已满"
+	case "model_list_error":
+		return "模型列表错误"
 	}
 	if e.Status >= 400 || e.Status == 0 {
 		return "请求失败"
 	}
-	return "普通转发"
+	return "已完成"
 }

@@ -29,6 +29,7 @@ type processor struct {
 	maskingEnabled bool
 	adminEnabled   bool
 	adminHash      [32]byte
+	sessions       *dashboardSessions
 	clients        *vaultRegistry
 	policy         *policy
 }
@@ -75,7 +76,7 @@ func buildSettings(c Config, dir string, previous *processor) (*processor, error
 	if err != nil {
 		return nil, err
 	}
-	g.adminEnabled, g.adminHash, g.audit = admin.adminEnabled, admin.adminHash, admin.audit
+	g.adminEnabled, g.adminHash, g.audit, g.sessions = admin.adminEnabled, admin.adminHash, admin.audit, admin.sessions
 
 	if mc := c.LocalModel; mc != nil {
 		if mc.Directory == "" {
@@ -130,6 +131,11 @@ func buildDashboard(c Config, previous *processor) (*processor, error) {
 		}
 		g.adminEnabled = true
 		g.adminHash = sha256.Sum256([]byte(k))
+		if previous != nil && previous.adminEnabled && previous.adminHash == g.adminHash {
+			g.sessions = previous.sessions
+		} else {
+			g.sessions = &dashboardSessions{expires: make(map[[32]byte]time.Time)}
+		}
 	}
 	if previous == nil {
 		g.audit = newAuditTrail()

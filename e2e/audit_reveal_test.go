@@ -14,18 +14,10 @@ import (
 
 var revealReference = regexp.MustCompile(`name="reveal" value="([A-Z2-7]{26})"`)
 
-func revealPage(t *testing.T, f *fixture, reference, password string) (int, string, http.Header) {
+func revealPage(t *testing.T, f *fixture, reference string, cookie *http.Cookie) (int, string, http.Header) {
 	t.Helper()
 	body := url.Values{"reveal": []string{reference}}.Encode()
-	req, _ := http.NewRequest("POST", f.url+"/guard/", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if password != "" {
-		req.SetBasicAuth("admin", password)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := guardRequest(t, f, "POST", "", body, cookie, nil)
 	defer res.Body.Close()
 	out, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -57,12 +49,13 @@ func TestAuditOriginalValueRequiresExplicitAdministratorReveal(t *testing.T) {
 			if len(match) != 2 {
 				t.Fatal("missing bounded original-value reference")
 			}
-			for _, password := range []string{"", "incorrect-admin-password"} {
-				if n, out, _ := revealPage(t, f, match[1], password); n != 401 || strings.Contains(out, "CONFIDENTIAL-VALUE-94531") {
+			session := adminCookie(t, f)
+			for _, cookie := range []*http.Cookie{nil, {Name: session.Name, Value: "invalid-session"}} {
+				if n, out, _ := revealPage(t, f, match[1], cookie); n != 401 || strings.Contains(out, "CONFIDENTIAL-VALUE-94531") {
 					t.Fatal("original was available without administrator authentication", n)
 				}
 			}
-			n, visible, headers := revealPage(t, f, match[1], "admin-test-password")
+			n, visible, headers := revealPage(t, f, match[1], session)
 			if n != 200 || !strings.Contains(visible, html.EscapeString(original)) || strings.Contains(visible, "<script>") || !strings.Contains(visible, "隐藏完整原值") {
 				t.Fatal("explicit reveal did not show the safely escaped complete value", n)
 			}
@@ -77,7 +70,7 @@ func TestAuditOriginalValueRequiresExplicitAdministratorReveal(t *testing.T) {
 			if err != nil || strings.Contains(string(logs), "CONFIDENTIAL-VALUE-94531") || f.requests.Load() != 1 {
 				t.Fatal("reveal logged the original or reached the business upstream", err)
 			}
-			if n, out, _ := revealPage(t, f, strings.Repeat("A", 26), "admin-test-password"); n != 410 || strings.Contains(out, "CONFIDENTIAL-VALUE-94531") {
+			if n, out, _ := revealPage(t, f, strings.Repeat("A", 26), session); n != 410 || strings.Contains(out, "CONFIDENTIAL-VALUE-94531") {
 				t.Fatal("missing reference did not expire safely", n)
 			}
 		})
@@ -107,7 +100,7 @@ func TestAuditOriginalValuesExpireWithTheirHistory(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	if n, out, _ := revealPage(t, f, match[1], "admin-test-password"); n != 410 || strings.Contains(out, original) {
+	if n, out, _ := revealPage(t, f, match[1], adminCookie(t, f)); n != 410 || strings.Contains(out, original) {
 		t.Fatal("expired history retained a revealable original", n)
 	}
 }

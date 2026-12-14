@@ -9,9 +9,10 @@ import (
 )
 
 type cpaAttempt struct {
-	Number, Status                      int
-	RequestID, TraceID                  string
-	SubmittedAt, ResponseAt, FinishedAt time.Time
+	Number, Status                               int
+	RequestID, TraceID                           string
+	SubmittedAt, ResponseAt, FinishedAt          time.Time
+	Duration, HeaderWait, ReadDuration, RetryGap time.Duration
 }
 
 type requestTrace struct {

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
@@ -30,6 +32,17 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 			return
 		}
 		w.Header().Set("X-CPA-TRACE-ID", cpaTrace(cpaRequestTwo))
+		if strings.Contains(wire, "browser-cancel") {
+			time.Sleep(250 * time.Millisecond)
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"delta\":\"hello\"}\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(20 * time.Second):
+			}
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, wire)
 	})
@@ -66,14 +79,18 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 		}
 	}
 	run("--config", configPath, "--profile", filepath.Join(directory, "browser-profile"), "--download-path", filepath.Join(directory, "downloads"), "--no-webmcp", "--args", "--disable-gpu", "open", f.url+"/healthz")
-	run("set", "credentials", "admin", "admin-test-password")
-	run("open", f.url+"/guard/")
-	run("set", "viewport", "1280", "900")
-	run("eval", fmt.Sprintf(`if(document.body.textContent.includes(%q)||document.querySelectorAll('#guard-rows>tr[data-request-id]').length!==9)throw Error('all-request table missing');true`, original))
 	artifacts := os.Getenv("PAGOR_MASK_TEST_ARTIFACTS")
 	if artifacts == "" {
 		t.Fatal("missing artifact directory")
 	}
+	run("open", f.url+"/guard/")
+	run("wait", `input[name="password"]`)
+	run("screenshot", "--full", filepath.Join(artifacts, "guard-login.png"))
+	run("fill", `input[name="password"]`, "admin-test-password")
+	run("click", `form[action="/guard/login"] button`)
+	run("wait", "#guard-rows")
+	run("set", "viewport", "1280", "900")
+	run("eval", fmt.Sprintf(`if(document.body.textContent.includes(%q)||document.querySelectorAll('#guard-rows>tr[data-request-id]').length!==9)throw Error('all-request table missing');true`, original))
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-table-desktop.png"))
 	run("select", `select[name="refresh"]`, "0")
 	run("click", `#guard-controls button[type="submit"]`)
@@ -83,6 +100,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("select", `select[name="refresh"]`, "5")
 	run("click", `button[data-open]`)
 	run("wait", `#request-modal[open]`)
+	run("eval", `if(!document.querySelector('#request-details').innerText.includes('等待响应头')||!document.querySelector('#guard-rows').innerText.includes('秒')||document.querySelector('#request-details').innerText.includes(' ms'))throw Error('timings missing');true`)
 	run("eval", `window.guardModal=document.querySelector('#request-modal');window.guardDocument=document;true`)
 	if n, _ := ask(t, f, original, "browser-test-key"); n != 200 {
 		t.Fatal(n)
@@ -99,7 +117,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("click", `#request-details button[aria-label="隐藏完整原值"]`)
 	run("eval", fmt.Sprintf(`if(document.querySelector('#request-details').textContent.includes(%q)||!window.guardModal.open||document.querySelector('main').dataset.guardPaused!=='false')throw Error('hide did not restore live dialog');true`, original))
 	run("set", "viewport", "390", "844")
-	run("eval", `if(document.body.scrollWidth>innerWidth)throw Error('mobile overflow');true`)
+	run("eval", `if(document.body.scrollWidth>innerWidth||window.guardModal.scrollWidth>window.guardModal.clientWidth)throw Error('mobile overflow');true`)
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-detail-mobile.png"))
 	run("click", `button[data-close="request-modal"]`)
 	run("click", `button[data-view="keys"]`)
@@ -124,7 +142,39 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("select", `#key-form select[name="enabled"]`, "true")
 	run("click", `#key-form button[type="submit"]`)
 	run("wait", "--fn", `!document.querySelector('#key-modal').open&&!document.querySelector('#key-rows').textContent.includes('禁用')`)
-	if calls.Load() != 11 {
+	run("click", `button[data-view="requests"]`)
+	run("select", `select[name="refresh"]`, "0")
+	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"input":"browser-cancel","stream":true}`))
+	req.Header.Set("Authorization", "Bearer browser-test-key")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err := io.ReadFull(res.Body, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	run("select", `select[name="filter"]`, "all")
+	run("wait", "--fn", `document.querySelector('#guard-rows .outcome').innerText.includes('回传中')`)
+	run("click", `#guard-rows tr:first-child button[data-open]`)
+	run("wait", `#request-modal[open]`)
+	run("click", `button[data-refresh-detail]`)
+	run("wait", "--fn", `document.querySelector('main').getAttribute('aria-busy')==='false'`)
+	run("eval", `if(document.querySelector('#guard-rows .numeric').innerText!==document.querySelector('#request-details .summary dd').innerText)throw Error('list and details out of sync');true`)
+	res.Body.Close()
+	run("click", `button[data-refresh-detail]`)
+	run("wait", "--fn", `document.querySelector('#request-details').innerText.includes('客户端取消')`)
+	run("eval", `if(!document.querySelector('#request-details').innerText.includes('回传中断')||document.querySelector('#request-details').innerText.includes('发送完成'))throw Error('cancelled transfer marked complete');true`)
+	run("screenshot", "--full", filepath.Join(artifacts, "guard-cancelled.png"))
+	run("click", `button[data-close="request-modal"]`)
+	run("set", "viewport", "390", "844")
+	run("screenshot", filepath.Join(artifacts, "guard-table-mobile.png"))
+	run("click", `form[action="/guard/logout"] button`)
+	run("wait", `input[name="password"]`)
+	run("open", f.url+"/guard/")
+	run("wait", `input[name="password"]`)
+	if calls.Load() != 12 {
 		t.Fatal("admin actions changed upstream delivery count", calls.Load())
 	}
 }
