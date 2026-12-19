@@ -1,7 +1,6 @@
 package session
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,7 +15,8 @@ type Config struct {
 	Enabled            bool     `toml:"enabled"`
 	Directory          string   `toml:"directory"`
 	AllowKeys          []string `toml:"allow_keys"`
-	EncryptionKeyEnv   string   `toml:"encryption_key_env"`
+	EncryptionKey      string   `toml:"encryption_key,omitempty"`
+	EncryptionKeyEnv   string   `toml:"encryption_key_env,omitempty"`
 	RetentionDays      int      `toml:"retention_days"`
 	MaxStorageGB       int      `toml:"max_storage_gb"`
 	CaptureAttachments bool     `toml:"capture_attachments"`
@@ -24,7 +24,7 @@ type Config struct {
 }
 
 type Settings struct {
-	directory           string
+	directory, keyFile  string
 	retention           time.Duration
 	limit               int64
 	keys                map[string]bool
@@ -56,21 +56,17 @@ func (c Config) Settings(base string) (*Settings, error) {
 	if c.RetentionDays < 1 || c.RetentionDays > 36500 || c.MaxStorageGB < 1 || c.MaxStorageGB > 1<<20 || len(c.AllowKeys) == 0 {
 		return nil, errors.New("sessions requires allow_keys, retention_days in 1..36500 and max_storage_gb in 1..1048576")
 	}
-	if c.EncryptionKeyEnv == "" {
-		c.EncryptionKeyEnv = "GUARD_SESSION_KEY"
-	}
-	secret := os.Getenv(c.EncryptionKeyEnv)
-	if len(secret) < 32 {
-		return nil, errors.New("sessions encryption key environment variable must contain at least 32 bytes")
-	}
-	sum := sha256.Sum256([]byte("cpa-guard/session/v1\x00" + secret))
-	block, err := aes.NewCipher(sum[:])
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		return nil, err
+	var aead cipher.AEAD
+	if c.EncryptionKey != "" || c.EncryptionKeyEnv != "" {
+		secret := c.EncryptionKey
+		if secret == "" {
+			secret = os.Getenv(c.EncryptionKeyEnv)
+		}
+		var err error
+		aead, err = archiveCipher(secret)
+		if err != nil {
+			return nil, err
+		}
 	}
 	keys := map[string]bool{}
 	for _, key := range c.AllowKeys {
@@ -84,8 +80,9 @@ func (c Config) Settings(base string) (*Settings, error) {
 		}
 	}
 	return &Settings{
-		directory: c.Directory, retention: time.Duration(c.RetentionDays) * 24 * time.Hour,
-		limit: int64(c.MaxStorageGB) << 30, keys: keys,
+		directory: c.Directory, keyFile: filepath.Join(base, "state", "sessions.key"),
+		retention: time.Duration(c.RetentionDays) * 24 * time.Hour,
+		limit:     int64(c.MaxStorageGB) << 30, keys: keys,
 		attachments: c.CaptureAttachments, rawSSE: c.CaptureRawSSE, cipher: aead,
 	}, nil
 }

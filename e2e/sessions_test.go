@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const sessionConfig = `
+const autoSessions = `
 [guard]
 memory_body_bytes = 0
 [mask]
@@ -22,7 +22,8 @@ admin_key = "admin-test-password"
 [sessions]
 enabled = true
 allow_keys = ["mask-selected-key","second-recording-key"]
-encryption_key_env = "GUARD_E2E_ARCHIVE"
+`
+const sessionConfig = autoSessions + `encryption_key_env = "GUARD_E2E_ARCHIVE"
 `
 const archiveEnv = "GUARD_E2E_ARCHIVE=synthetic-encryption-password-for-fixture"
 const recordingKey = "mask-selected-key"
@@ -114,7 +115,7 @@ func sessionUpstream(w http.ResponseWriter, r *http.Request) {
 
 func maskedSession(t *testing.T) *fixture {
 	var calls atomic.Int32
-	f := startUnified(t, strings.Replace(sessionConfig, "[mask]", `[retry]
+	f := startUnified(t, strings.Replace(autoSessions, "[mask]", `[retry]
 max_attempts=2
 initial_backoff_ms=1
 [mask]
@@ -143,7 +144,7 @@ policy.words=["夜莺计划"]`, 1), func(w http.ResponseWriter, r *http.Request)
 			w.(http.Flusher).Flush()
 		}
 		fmt.Fprintf(w, "data: {\"type\":\"response.output_item.done\",\"item\":%s,\"output_index\":0}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r-2\",\"output\":[%s],\"usage\":{\"output_tokens\":9}}}\n\n", item, item)
-	}, archiveEnv)
+	}, "GUARD_SESSION_KEY=")
 	for _, items := range []string{userItem, userItem + "," + callItem + "," + toolResult} {
 		_, out := codexPost(t, f, recordingKey, "client-affinity", `{"model":"alias","client_metadata":{"originator":"codex_cli_rs","session_id":"session-A","thread_id":"main-thread","turn_id":"turn-1"},"input":[`+items+`]}`)
 		if strings.Contains(items, toolResult) && (!strings.Contains(out, term) || strings.Contains(out, "discard-me")) {

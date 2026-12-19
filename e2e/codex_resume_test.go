@@ -94,7 +94,7 @@ func (c codexClient) run(t *testing.T, args ...string) string {
 func codexFixture(t *testing.T) (*fixture, chan string) {
 	t.Helper()
 	requests := make(chan string, 12)
-	f := startUnified(t, sessionConfig, func(w http.ResponseWriter, r *http.Request) {
+	f := startUnified(t, autoSessions, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" || r.Method != "POST" {
 			http.NotFound(w, r)
 			return
@@ -119,7 +119,7 @@ func codexFixture(t *testing.T) (*fixture, chan string) {
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", b)
 		}
-	}, archiveEnv)
+	}, "GUARD_SESSION_KEY=")
 	return f, requests
 }
 

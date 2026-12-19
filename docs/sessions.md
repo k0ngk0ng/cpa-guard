@@ -4,35 +4,35 @@ Guard 在服务器上记录经过代理的 Codex 会话。客户端沿用现有�
 
 **启用前请确认采集范围和访问权限。** 会话可能包含未脱敏的源代码、个人信息、工具输出和密钥。归档在磁盘上加密，登录管理页的管理员可以查看、下载和删除所有归档。下载的 JSONL 为明文。建议仅对已获授权的 Key 开启，并通过 HTTPS 访问管理页。
 
-## 配置
+## 启用
 
-1. 为 Guard 服务配置独立的环境变量 `GUARD_SESSION_KEY`。首次部署可用 `openssl rand -hex 32` 生成随机值。将这个值放入服务的秘密管理配置并单独备份。不要在重启时重新生成。密钥至少需要 32 字节，丢失后无法还原历史。
-2. 在 `config.toml` 中启用 `[sessions]`，将 `allow_keys` 替换为要采集的 CPA Key。已有 `[mask]` 时，在该表中设置管理员密码或密码环境变量。关闭 Mask 时也能使用管理页。
-3. 在与服务相同的环境中运行 `./cpa-guard -check-config`。出现 `configuration valid` 后重启服务。使用安装器的部署还需让安装检查进程读取相同环境变量。统一配置模式不会加载旧 `.env`。
-4. 发送一次符合条件的 Codex 请求。登录 `/guard/`，打开「Sessions」，点击「刷新」。服务完成响应后异步入库。
+在 `config.toml` 中指定要采集的 CPA Key，然后重启 Guard。
 
 ```toml
-[mask]
-enabled = false
-admin_key_env = "PAGOR_MASK_ADMIN_KEY"
-
 [sessions]
 enabled = true
-directory = "state/sessions"
-allow_keys = ["replace-with-cpa-key"]
-encryption_key_env = "GUARD_SESSION_KEY"
-retention_days = 30
-max_storage_gb = 50
-capture_attachments = false
-capture_raw_sse = false
+allow_keys = ["your-cpa-key"]
 ```
+
+登录 `/guard/`，打开「Sessions」。如果还没有管理员密码，在已有的 `[mask]` 表中设置 `admin_key` 即可。无需启用脱敏。
+
+### 归档密钥
+
+从 v0.3.10 开始，首次启用新归档时，Guard 自动生成 32 字节随机密钥，保存为配置目录下的 `state/sessions.key`，权限为 `0600`。重启时复用。更改 `directory` 不会移动密钥。`-check-config` 和 `-health-url` 不创建文件。
+
+密钥用于加密和解密会话原文。**请单独备份密钥，丢失后无法解密历史。** 已有归档缺少原密钥时，Guard 会停用归档并继续转发。
+
+从 v0.3.9 升级时，若已有记录，可将原密钥的值原样写入 `[sessions]` 下的 `encryption_key`，移除 `encryption_key_env`。确认能读取旧会话后再撤掉旧环境变量。保护好含有密钥的配置文件。
+
+### 可选设置与默认值
 
 | 选项 | 行为 |
 | --- | --- |
 | `enabled` | 默认 `false`。修改会话配置后需重启 |
 | `directory` | 默认 `state/sessions`，相对配置文件所在目录。一个归档目录供一个 Guard 实例写入 |
 | `allow_keys` | 启用时必须提供非空名单。`["*"]` 匹配所有有明确凭据的 Codex 请求。此名单不会授予模型访问权 |
-| `encryption_key_env` | 加密密钥的环境变量名称，默认 `GUARD_SESSION_KEY` |
+| `encryption_key` | 可直接填入至少 32 字节的固定密钥，优先于其他来源。留空时默认由 Guard 管理 |
+| `encryption_key_env` | 兼容旧配置。显式指定后，若未填写 `encryption_key`，需提供对应环境变量。旧归档未配置这两项且没有本地密钥文件时，仍可使用原 `GUARD_SESSION_KEY` |
 | `retention_days` | 默认 30。按会话最后活动时间保留，范围为 1 至 36500 天 |
 | `max_storage_gb` | 默认 50，单位为 GiB。统计加密 JSONL 与大对象，另需预留索引、临时文件和正在写入的数据空间 |
 | `capture_attachments` | 默认关闭。省略识别出的图片、音频和文件内容，保留类型与摘要。工具输出中的普通文本仍会保存 |
@@ -93,7 +93,7 @@ Guard 以父节点和消息指纹匹配历史。重传相同前缀时只写新�
 
 - 备份时先停止写入，再备份整个归档目录。独立保存相应的加密密钥。
 - 缺少索引时，启动会扫描 JSONL 重建索引。异常退出留下的未提交尾部会回退到最后一条完整请求。索引损坏时，停止服务并备份目录，再移开索引文件后启动。保留原始归档和大对象。
-- 启动时无法打开归档或验证原密钥时，Guard 会输出告警、停用归档并继续转发。检查服务环境、目录权限、剩余磁盘空间和其他写入进程。配置缺少密钥或名单等校验错误会在启动前报告。
+- 启动时无法打开归档或验证原密钥时，Guard 会输出告警、停用归档并继续转发。检查原密钥、文件权限、剩余磁盘空间和其他写入进程。密钥文件必须是仅服务账户可读写的普通文件。
 - 启动时和每小时按最后活动时间清理过期会话。容量超限时异步删除最早活动的整个会话，直到回到限额以内。备份、已下载的文件和实时请求列表各自独立。
 
 记录器使用有界队列，输入上限为 64 MiB 和 65,536 项，响应上限为 24 MiB，同时按 128 MiB 的采集字节预算限制在途任务。上限适用于归档，不改变代理请求上限。队列拥塞、超限或写入失败可能导致记录不完整。会话列表会提示当前进程累计的归档异常。进程正常退出时会等待已提交的写入任务结束。

@@ -114,7 +114,14 @@ func Open(cfg *Settings) (*Store, error) {
 	if _, err := db.Exec("PRAGMA busy_timeout=500; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;" + schema + "COMMIT;"); err != nil {
 		return nil, err
 	}
-	s := &Store{cfg: cfg, root: root, db: db, csrf: rand.Text(), cache: make(map[string]*list.Element), cleanup: make(chan struct{}, 1)}
+	resolved := *cfg
+	if resolved.cipher == nil {
+		resolved.cipher, err = localCipher(root, cfg.keyFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	s := &Store{cfg: &resolved, root: root, db: db, csrf: rand.Text(), cache: make(map[string]*list.Element), cleanup: make(chan struct{}, 1)}
 	if err := s.reconcile(); err != nil {
 		return nil, err
 	}

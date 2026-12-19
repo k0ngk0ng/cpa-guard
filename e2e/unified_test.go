@@ -21,13 +21,17 @@ import (
 
 func startUnified(t *testing.T, text string, serve http.HandlerFunc, extraEnv ...string) *fixture {
 	t.Helper()
+	return startUnifiedIn(t, t.TempDir(), text, serve, extraEnv...)
+}
+
+func startUnifiedIn(t *testing.T, dir, text string, serve http.HandlerFunc, extraEnv ...string) *fixture {
+	t.Helper()
 	f := &fixture{}
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
 		serve(w, r)
 	}))
 	t.Cleanup(origin.Close)
-	dir := t.TempDir()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ cp config.example.toml config.toml
 | `[retry]` | 重试次数、等待预算、退避、状态码、429 开关、SSE 缓冲，以及使用重试的 `allow_keys` |
 | `[models."模型名"]` | 与原 TOML ACL 相同的模型访问规则，使用 `allow_keys` |
 | `[legacy_acl]` | 迁移旧 JSON 的按 Key 模型白名单，保留未知 Key 拒绝访问的语义；不能与 `[models]` 同时使用 |
-| `[sessions]` | [Codex 会话归档](sessions.md)，默认关闭。指定 Key、独立加密密钥的环境变量、保留天数和容量上限 |
+| `[sessions]` | [Codex 会话归档](sessions.md)，默认关闭。设置 `enabled = true` 和 `allow_keys` 即可，Guard 默认自动管理归档密钥 |
 | `[mask]` | `enabled`、`seed`、`allow_keys`、可选的 `admin_key` |
 | `[mask.policy]` | 关键词、规则、放行值、动作、分类、附件策略，与原 Mask JSON 的同名字段一致 |
 | `[mask.local_model]` | 模型目录、阈值、自动或严格模式、等待预算及缓存目录 |
