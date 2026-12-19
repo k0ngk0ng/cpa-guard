@@ -324,7 +324,7 @@
       for (const group of data.history) {
         const info = group.info;
         if (info.thread_id !== lastThread || info.turn_id !== lastTurn) {
-          const label = [info.parent_thread_id ? "子线程" : "线程", info.thread_id, info.turn_id ? `轮次 ${info.turn_id}` : "", info.parent_thread_id ? `父线程 ${info.parent_thread_id}` : ""].filter(Boolean).join(" · ");
+          const label = [`Thread ${info.thread_id}`, info.turn_id ? `Turn ${info.turn_id}` : "", info.parent_thread_id ? `Parent ${info.parent_thread_id}` : ""].filter(Boolean).join(" · ");
           content.append(element("small", label, "session-head"));
           lastThread = info.thread_id; lastTurn = info.turn_id;
         }
@@ -391,7 +391,7 @@
     confirm.querySelector("h2").textContent = action === "delete" ? "删除这条会话？" : (action === "rollout" ? "导出到 Codex？" : "导出完整归档？");
     const scope = requestId ? "截至所选请求的分支" : "最近一次请求所在的分支";
     confirm.querySelector("p").textContent = {
-      delete: "所有线程、消息和附件将从本机删除，无法撤销。",
+      delete: "此会话的所有分支、消息和附件将从本机删除，无法撤销。",
       rollout: `将下载${scope}原文，并显示保存目录和恢复命令。`,
       export: "包含所有分支和脱敏记录的明文 JSONL。如需续聊，请选择「导出到 Codex」。"
     }[action];

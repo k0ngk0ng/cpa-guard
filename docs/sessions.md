@@ -44,13 +44,19 @@ Guard 在 ACL 和限流检查通过后读取脱敏前的请求，从最终响应
 
 仅处理 `POST /v1/responses` 和 `POST /v1/responses/compact` 的 JSON 请求，支持未压缩、gzip 和 Zstandard。解压仅用于归档，不会扩大 Mask 的处理范围。现有代理的 ACL、脱敏、重试与透传规则继续生效。WebSocket 帧、其他 Agent 和其他协议不在采集范围内。
 
-Guard 通过 Codex 的 `Originator`、`User-Agent`、`client_metadata.originator` 或携带会话、线程信息的 `x-codex-turn-metadata` 识别请求。客户端声明的标识仅用于分类。模型名、`prompt_cache_key` 和普通会话头都不足以单独触发采集。代理若改写这些标识，可能影响识别。
+从 v0.3.11 开始，Guard 也识别 [iOS 和 Android 远程客户端](https://github.com/openai/codex/blob/14cc20e95e9a22439fdd9a5ae1a52a6b3269263e/codex-rs/app-server/src/request_processors/thread_resume_redaction.rs#L13) 的 `codex_chatgpt_ios_remote`、`codex_chatgpt_android_remote` 以及 [桌面端](https://github.com/openai/codex/blob/14cc20e95e9a22439fdd9a5ae1a52a6b3269263e/codex-rs/login/src/auth/default_client.rs#L149) 的 `codex_chatgpt_desktop`。升级前跳过的请求没有入库。若后续请求重新上传历史，Guard 可以从中恢复可见消息。
 
-归档按原始 Key 的指纹和会话 ID 隔离。优先读取请求正文中的 Codex 元数据，再读取兼容头 `session-id`、`session_id` 和 `thread-id`。缺少会话 ID 时使用线程 ID。两者都缺失时，已识别的 Codex 请求独立归档。Guard 不保存认证头、Cookie 或完整 HTTP 头。
+Guard 通过 Codex 的 `Originator`、`User-Agent`、`client_metadata.originator` 或携带 `session_id`、`thread_id` 信息的 `x-codex-turn-metadata` 识别请求。客户端声明的标识仅用于分类。模型名、`prompt_cache_key` 和普通会话头都不足以单独触发采集。代理若改写这些标识，可能影响识别。
+
+归档按原始 Key 的指纹和会话 ID 隔离。优先读取请求正文中的 Codex 元数据，再读取兼容头 `session-id`、`session_id` 和 `thread-id`。缺少会话 ID 时使用 `thread_id`。两者都缺失时，已识别的 Codex 请求独立归档。Guard 不保存认证头、Cookie 或完整 HTTP 头。
+
+## 请求已完成，为什么没有会话
+
+「已完成」表示代理已完成响应。开启归档后，在「请求」页查看 Responses 请求的详情。归档成功后会出现「查看会话」。如果显示「归档中」，可刷新详情。若显示「未识别为 Codex」或「Key 不在采集名单」，请核对客户端标识和 `sessions.allow_keys`。若显示「归档失败」，请检查归档目录的权限和磁盘空间。
 
 ## 回溯和导出
 
-会话详情按请求展示新增消息，按线程和轮次分组。工具调用和结果可以展开。正文默认隐藏，点击「查看原文」才会从服务器读取。大段消息按需加载。「请求详情」可查看实时请求记录，记录离开内存窗口后会展示已归档的时间点。
+会话详情按请求展示新增消息，按 Thread 和 Turn 分组。工具调用和结果可以展开。正文默认隐藏，点击「查看原文」才会从服务器读取。大段消息按需加载。「请求详情」可查看实时请求记录，记录离开内存窗口后会展示已归档的时间点。
 
 - 「导出完整归档」下载 `guard-archive-*.jsonl`，用于审计。文件包含所有分支、上下文引用、消息和请求记录。大对象会嵌回对应记录。
 - 顶部的「导出到 Codex」会下载最近一次归档请求所在的分支。选择某次请求旁的「导出至此」可回到指定步骤。两种方式都会沿父节点回溯到对应分支的起点，下载用于续聊的 `rollout-*.jsonl`。文件包含恢复用的 `session_meta`、模型上下文 `response_item` 和界面回放事件 `event_msg`。
@@ -60,7 +66,7 @@ Guard 通过 Codex 的 `Originator`、`User-Agent`、`client_metadata.originator
 
 仅恢复可信来源的会话。文件含有未脱敏的消息、历史指令和工具输出。每次导出都会分配新的 UUID，以便和本机原会话分开保存。
 
-1. 在 `/guard/` 的「Sessions」中打开会话，点击顶部的「导出到 Codex」。若要恢复指定线程或更早的历史，请在目标请求旁点击「导出至此」。
+1. 在 `/guard/` 的「Sessions」中打开会话，点击顶部的「导出到 Codex」。若要恢复指定的 Thread 或更早的历史，请在目标请求旁点击「导出至此」。
 2. 查看目标电脑的 `~/.codex/config.toml`，在弹窗中填写 `model_provider` 的值。例如，配置为 `model_provider = "cpa"` 时填写 `cpa`。未配置时留空，默认使用 `openai`。填的是提供商标识，请勿填写 API Key 或模型名。点击「确定」。
 3. 按下载后的提示保留文件名，将文件复制到 `~/.codex/sessions/YYYY/MM/DD/`。目录日期以弹窗为准。目录不存在时先创建。若配置了 `CODEX_HOME`，配置文件和会话目录的根路径均使用该值。
 4. 在目标项目目录打开终端，运行弹窗中的 `codex resume <UUID>`。直接使用导出文件的新 UUID，避免受最近会话列表的项目筛选影响。
@@ -80,10 +86,10 @@ Guard 只能恢复经过代理的内容。客户端本地审批、未上传的�
 | `session_meta` | 会话 ID、遮星 Key |
 | `context` | 首次出现的一组 `instructions`、`tools`，后续请求通过 `context` 编号引用 |
 | `response_item` | 原始输入或最终输出中的一项。`seq` 是会话内的消息编号，`parent` 指向上一项，`source` 指示输入或输出 |
-| `request` | 线程、轮次、模型、结果、重试次数、用量、脱敏和还原时间。`prefix` 为已复用的输入项数，`input_head` 和 `output_head` 分别指向输入和输出末项 |
+| `request` | Thread、Turn、模型、结果、重试次数、用量、脱敏和还原时间。`prefix` 为已复用的输入项数，`input_head` 和 `output_head` 分别指向输入和输出末项 |
 | `sse` | 可选的流式响应原文 |
 
-Guard 以父节点和消息指纹匹配历史。重传相同前缀时只写新增消息和本次请求记录。连续两次发送相同文本时，两条消息的位置不同，均会保留。历史回退或切换分支时保留原路径。`previous_response_id` 在同一线程内查找前序响应，找不到时标记 `missing_base`。压缩请求标记为 `compaction`。
+Guard 以父节点和消息指纹匹配历史。重传相同前缀时只写新增消息和本次请求记录。连续两次发送相同文本时，两条消息的位置不同，均会保留。历史回退或切换分支时保留原路径。`previous_response_id` 在同一 Thread 内查找前序响应，找不到时标记 `missing_base`。压缩请求标记为 `compaction`。
 
 `masked_items` 记录本次请求中发生替换的输入消息编号。`first_masked_items` 仅记录首次发生替换的编号。工具定义等消息之外的匹配计入请求的类型统计。未执行、未命中、仅提醒、已替换和异常透传分别呈现。[请求时间点](masking.md#请求时间点)列出了具体时刻。
 

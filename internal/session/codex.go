@@ -38,7 +38,9 @@ func codexProduct(value string) bool {
 	name, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(value)), "/")
 	switch name {
 	case "codex", "codex-cli", "codex-tui", "codex_cli_rs", "codex_cli", "codex_tui", "codex_exec",
-		"codex_vscode", "codex_desktop", "codex desktop", "codex_app_server", "codex_sdk_ts", "codex_sdk_py", "codex_web", "codex_atlas", "codex-ios", "codex_android":
+		"codex_vscode", "codex_desktop", "codex desktop", "codex_app_server", "codex_sdk_ts", "codex_sdk_py",
+		"codex_web", "codex_atlas", "codex-ios", "codex_android", "codex_chatgpt_desktop",
+		"codex_chatgpt_ios_remote", "codex_chatgpt_android_remote":
 		return true
 	}
 	return false
@@ -81,9 +83,6 @@ type hints struct {
 
 func clientHints(r *http.Request) (hints, bool) {
 	var h hints
-	if r.Method != "POST" || r.URL.RawPath != "" || (r.URL.Path != "/v1/responses" && r.URL.Path != "/v1/responses/compact") {
-		return h, false
-	}
 	for _, name := range []string{"Originator", "Session-Id", "Session_id", "Thread-Id", "X-Codex-Turn-Metadata"} {
 		if len(r.Header.Values(name)) > 1 {
 			return h, false
@@ -102,13 +101,13 @@ func clientHints(r *http.Request) (hints, bool) {
 	return h, true
 }
 
-func (h hints) identify(c clientMetadata, fallback string) (identity, bool) {
+func (h hints) identify(c clientMetadata, fallback string) (identity, Status) {
 	meta := metadata(c.Metadata)
 	if c.Originator != "" && !codexProduct(c.Originator) {
-		return identity{}, false
+		return identity{}, Unrecognized
 	}
 	if !h.agent && !codexProduct(c.Originator) && meta.Thread == "" && meta.Session == "" && h.core.Thread == "" && h.core.Session == "" {
-		return identity{}, false
+		return identity{}, Unrecognized
 	}
 	id := identity{
 		Thread: first(meta.Thread, c.Thread, h.core.Thread, h.thread),
@@ -125,10 +124,10 @@ func (h hints) identify(c clientMetadata, fallback string) (identity, bool) {
 	}
 	for _, v := range []string{id.Session, id.Thread, id.Parent, id.Turn, id.Kind, id.Fork, id.Window} {
 		if !validID(v) {
-			return identity{}, false
+			return identity{}, InvalidIdentity
 		}
 	}
-	return id, true
+	return id, Accepted
 }
 
 type inputList []json.RawMessage

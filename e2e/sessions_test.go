@@ -146,7 +146,7 @@ policy.words=["夜莺计划"]`, 1), func(w http.ResponseWriter, r *http.Request)
 		fmt.Fprintf(w, "data: {\"type\":\"response.output_item.done\",\"item\":%s,\"output_index\":0}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r-2\",\"output\":[%s],\"usage\":{\"output_tokens\":9}}}\n\n", item, item)
 	}, "GUARD_SESSION_KEY=")
 	for _, items := range []string{userItem, userItem + "," + callItem + "," + toolResult} {
-		_, out := codexPost(t, f, recordingKey, "client-affinity", `{"model":"alias","client_metadata":{"originator":"codex_cli_rs","session_id":"session-A","thread_id":"main-thread","turn_id":"turn-1"},"input":[`+items+`]}`)
+		_, out := codexPost(t, f, recordingKey, "client-affinity", `{"model":"alias","client_metadata":{"originator":"codex_chatgpt_ios_remote","session_id":"session-A","thread_id":"main-thread","turn_id":"turn-1"},"input":[`+items+`]}`)
 		if strings.Contains(items, toolResult) && (!strings.Contains(out, term) || strings.Contains(out, "discard-me")) {
 			t.Fatal("unexpected client response", out)
 		}

@@ -148,6 +148,7 @@ func Open(cfg *Settings) (*Store, error) {
 		s.workers.Go(func() {
 			for c := range q {
 				if err := c.process(); err != nil {
+					c.report.update(Failed, "")
 					s.drop()
 				}
 			}

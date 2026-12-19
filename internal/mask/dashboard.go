@@ -234,7 +234,7 @@ const dashboardRows = `
 <div class="meta">
 <div><strong>{{.Method}} {{.Path}}</strong>{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{template "result" .}}
 {{if or .RequestedModel .RejectionReason (ge .Status 400)}}<span class="requested-model"><small>请求模型</small>{{if .RequestedModel}}<code>{{.RequestedModel}}</code>{{else}}<small>未获取</small>{{end}}</span>{{end}}</div>
-<p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}{{if .SessionID}} · <button type="button" data-session="{{.SessionID}}">查看会话</button>{{end}}</p>
+<p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}{{if .SessionID}} · <button type="button" data-session="{{.SessionID}}">查看会话</button>{{else if .SessionNote}} · Sessions · {{.SessionNote}}{{end}}</p>
 {{with .RejectionReason}}<div class="rejection"><strong>拒绝原因</strong>{{.}}</div>{{end}}
 </div>
 {{template "timing" .}}

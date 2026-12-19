@@ -15,7 +15,7 @@ const historySize = 200
 const originalHistoryBytes = 32 << 20
 
 type auditEntry struct {
-	SessionID, Bypass                                            string
+	SessionID, SessionNote, Bypass                               string
 	MaskStartedAt, MaskFinishedAt, RestoreFirstAt, RestoreLastAt time.Time
 	MaskedKinds, WarningKinds                                    map[string]int
 	KeyID                                                        string

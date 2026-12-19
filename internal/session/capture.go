@@ -18,13 +18,38 @@ const queueBytes = 128 << 20
 const maxResponse = 24 << 20
 const maxInput = 64 << 20
 
+type Status uint8
+
+const (
+	Accepted Status = iota
+	KeyExcluded
+	Unrecognized
+	InvalidIdentity
+	Unsupported
+	LimitExceeded
+	Failed
+)
+
+type Reporter func(Status, string)
+
+func (report Reporter) update(status Status, id string) {
+	if report != nil {
+		report(status, id)
+	}
+}
+
+func (report Reporter) skip(status Status) *Capture {
+	report.update(status, "")
+	return nil
+}
+
 type Capture struct {
 	http.ResponseWriter
 	store                             *Store
 	request, key, label               string
 	hints                             hints
 	timing                            Timing
-	link                              func(string)
+	report                            Reporter
 	input, masked                     []byte
 	spool                             *os.File
 	size, reserved                    int64
@@ -40,47 +65,50 @@ type Source struct {
 	RequestID, KeyID, KeyLabel, Path string
 	Data                             []byte
 	Size                             int64
-	Link                             func(string)
+	Report                           Reporter
 }
 
 func (s *Store) Begin(w http.ResponseWriter, r *http.Request, src Source) *Capture {
-	if s == nil || src.KeyID == "" || (!s.cfg.keys[src.KeyID] && !s.cfg.keys["*"]) || src.Size <= 0 {
+	if s == nil || r.Method != http.MethodPost || r.URL.RawPath != "" || (r.URL.Path != "/v1/responses" && r.URL.Path != "/v1/responses/compact") {
 		return nil
+	}
+	if src.KeyID == "" || (!s.cfg.keys[src.KeyID] && !s.cfg.keys["*"]) {
+		return src.Report.skip(KeyExcluded)
 	}
 	hints, ok := clientHints(r)
 	if !ok {
-		return nil
+		return src.Report.skip(Unrecognized)
 	}
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if kind != "application/json" {
-		return nil
+	if src.Size <= 0 || kind != "application/json" {
+		return src.Report.skip(Unsupported)
 	}
 	encoding := strings.ToLower(r.Header.Get("Content-Encoding"))
 	if encoding == "identity" {
 		encoding = ""
 	}
 	if encoding != "" && encoding != "gzip" && encoding != "zstd" {
-		return nil
+		return src.Report.skip(Unsupported)
 	}
 	fromHeaders := hints.agent || hints.core.Session != "" || hints.core.Thread != ""
 	if !fromHeaders && src.Path == "" && encoding == "" && !bytes.Contains(src.Data, []byte(`"client_metadata"`)) {
-		return nil
+		return src.Report.skip(Unrecognized)
 	}
 	c := &Capture{
 		ResponseWriter: w, store: s, hints: hints, request: src.RequestID,
 		key: src.KeyID, label: src.KeyLabel, input: src.Data, size: src.Size,
-		link: src.Link, requestEncoding: encoding,
+		report: src.Report, requestEncoding: encoding,
 	}
 	if src.Size > maxInput || !c.reserve(src.Size) {
 		s.drop()
-		return nil
+		return src.Report.skip(LimitExceeded)
 	}
 	if src.Path != "" {
 		file, err := os.Open(src.Path)
 		if err != nil {
 			s.drop()
 			c.release()
-			return nil
+			return src.Report.skip(Failed)
 		}
 		c.spool = file
 	}
@@ -89,17 +117,22 @@ func (s *Store) Begin(w http.ResponseWriter, r *http.Request, src Source) *Captu
 		var header struct {
 			Client clientMetadata `json:"client_metadata"`
 		}
-		if err != nil || !bytes.Contains(b, []byte(`"client_metadata"`)) || json.Unmarshal(b, &header) != nil {
+		if err == nil && !bytes.Contains(b, []byte(`"client_metadata"`)) {
 			c.release()
-			return nil
+			return src.Report.skip(Unrecognized)
 		}
-		if _, ok := hints.identify(header.Client, src.RequestID); !ok {
+		if err != nil || json.Unmarshal(b, &header) != nil {
 			c.release()
-			return nil
+			return src.Report.skip(Unsupported)
+		}
+		if _, status := hints.identify(header.Client, src.RequestID); status != Accepted {
+			c.release()
+			return src.Report.skip(status)
 		}
 		c.input = b
 		c.requestEncoding = ""
 	}
+	c.report.update(Accepted, "")
 	return c
 }
 
@@ -238,6 +271,7 @@ func (c *Capture) Finish(t Timing, masked []byte) {
 		c.store.drop()
 	}
 	if !c.store.enqueue(c) {
+		c.report.update(LimitExceeded, "")
 		c.release()
 		c.store.drop()
 	}
@@ -284,8 +318,9 @@ func (c *Capture) process() error {
 	if err := json.Unmarshal(b, &data); err != nil {
 		return err
 	}
-	id, ok := c.hints.identify(data.Client, c.request)
-	if !ok {
+	id, status := c.hints.identify(data.Client, c.request)
+	if status != Accepted {
+		c.report.update(status, "")
 		return nil
 	}
 	archiveID := digest(c.key + "\x00" + id.Session)
@@ -293,8 +328,6 @@ func (c *Capture) process() error {
 	if err := c.store.append(archiveID, c, data, id, out); err != nil {
 		return err
 	}
-	if c.link != nil {
-		c.link(archiveID)
-	}
+	c.report.update(Accepted, archiveID)
 	return nil
 }

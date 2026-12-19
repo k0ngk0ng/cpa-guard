@@ -146,9 +146,23 @@ func (record *RequestRecord) SetRejectionReason(reason string) {
 	record.mu.Unlock()
 }
 
-func (record *RequestRecord) LinkSession(id string) {
+var sessionNotes = map[session.Status]string{
+	session.Accepted:        "归档中",
+	session.KeyExcluded:     "Key 不在采集名单",
+	session.Unrecognized:    "未识别为 Codex",
+	session.InvalidIdentity: "会话标识无效",
+	session.Unsupported:     "请求格式不支持",
+	session.LimitExceeded:   "超出采集容量",
+	session.Failed:          "归档失败",
+}
+
+func (record *RequestRecord) UpdateSession(status session.Status, id string) {
 	record.mu.Lock()
 	record.entry.SessionID = id
+	record.entry.SessionNote = sessionNotes[status]
+	if id != "" {
+		record.entry.SessionNote = ""
+	}
 	record.mu.Unlock()
 }
 

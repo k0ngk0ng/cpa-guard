@@ -45,6 +45,7 @@ func TestAuditBrowserSessions(t *testing.T) {
 	run("screenshot", filepath.Join(artifacts, "guard-sessions.png"))
 	run("click", "#session-rows button")
 	run("wait", "#session-history article")
+	run("eval", `if (!document.querySelector("#session-history").innerText.includes("Thread main-thread") || !document.querySelector("#session-history").innerText.includes("Turn turn-1")) throw Error("missing Thread/Turn labels");true`)
 	run("eval", `if(document.body.textContent.includes("夜莺计划"))throw Error("revealed by default");true`)
 	run("click", "#session-reveal")
 	run("wait", "--fn", `document.querySelector("#session-history").innerText.includes("已检查夜莺计划")`)

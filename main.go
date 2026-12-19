@@ -893,7 +893,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.archive != nil && credentialError == nil && body != nil {
 		capture = p.archive.Begin(w, r, session.Source{
 			RequestID: requestID, KeyID: mask.KeyID(key), KeyLabel: maskAPIKey(key),
-			Data: body.data, Path: body.path, Size: body.size, Link: record.LinkSession,
+			Data: body.data, Path: body.path, Size: body.size, Report: record.UpdateSession,
 		})
 		if capture != nil {
 			w = capture
