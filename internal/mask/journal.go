@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/k0ngk0ng/cpa-guard/internal/session"
 )
 
 const journalSize = 1000
@@ -19,6 +21,7 @@ type RequestIdentity struct {
 }
 
 type Journal struct {
+	Archive    *session.Store
 	mu         sync.Mutex
 	recent     [journalSize]*RequestRecord
 	next, size int
@@ -143,11 +146,64 @@ func (record *RequestRecord) SetRejectionReason(reason string) {
 	record.mu.Unlock()
 }
 
-func (record *RequestRecord) MaskProcessed(duration time.Duration) {
+func (record *RequestRecord) LinkSession(id string) {
 	record.mu.Lock()
-	record.entry.MaskDuration = duration
+	record.entry.SessionID = id
+	record.mu.Unlock()
+}
+
+func (record *RequestRecord) MaskStarted() {
+	record.mu.Lock()
+	record.entry.MaskStartedAt = time.Now()
+	record.mu.Unlock()
+}
+
+func (record *RequestRecord) MaskProcessed() {
+	record.mu.Lock()
+	record.entry.MaskFinishedAt = time.Now()
+	record.entry.MaskDuration = record.entry.MaskFinishedAt.Sub(record.entry.MaskStartedAt)
 	record.entry.MaskProcessed = true
 	record.mu.Unlock()
+}
+
+func (record *RequestRecord) restored() {
+	if record == nil {
+		return
+	}
+	record.mu.Lock()
+	defer record.mu.Unlock()
+	record.entry.RestoreLastAt = time.Now()
+	if record.entry.RestoreFirstAt.IsZero() {
+		record.entry.RestoreFirstAt = record.entry.RestoreLastAt
+	}
+}
+
+func (e auditEntry) MaskStatus() string {
+	switch {
+	case e.Bypass != "":
+		return "bypassed"
+	case e.Masked:
+		return "masked"
+	case e.Warned:
+		return "warned"
+	case e.MaskProcessed:
+		return "clean"
+	case !e.MaskStartedAt.IsZero():
+		return "processing"
+	default:
+		return "skipped"
+	}
+}
+
+func (record *RequestRecord) Timing() session.Timing {
+	e := record.snapshot()
+	return session.Timing{
+		Started: e.Time.UTC(), Finished: e.CompletedAt.UTC(), Status: e.Status,
+		Attempts: e.AttemptCount, Outcome: e.Outcome, MaskStatus: e.MaskStatus(),
+		MaskStart: e.MaskStartedAt.UTC(), MaskEnd: e.MaskFinishedAt.UTC(), Duration: milliseconds(e.MaskDuration),
+		RestoreFirst: e.RestoreFirstAt.UTC(), RestoreLast: e.RestoreLastAt.UTC(),
+		Kinds: e.MaskedKinds, Warnings: e.WarningKinds, Bypass: e.Bypass,
+	}
 }
 
 func (record *RequestRecord) Returned(status int) {
@@ -227,6 +283,11 @@ func (journal *Journal) matched(entry auditEntry) {
 		return
 	}
 	record.mu.Lock()
+	if entry.Action == "masked" {
+		record.entry.MaskedKinds = entry.Kinds
+	} else if entry.Action == "warned" {
+		record.entry.WarningKinds = entry.Kinds
+	}
 	record.entry.MatchCount += entry.MatchCount
 	record.entry.Masked = record.entry.Masked || entry.Action == "masked"
 	record.entry.Warned = record.entry.Warned || entry.Action == "warned"
@@ -262,6 +323,8 @@ func (record *RequestRecord) LogFields() map[string]any {
 		responseCompleted = stamp(entry.CompletedAt)
 	}
 	fields := map[string]any{
+		"mask_started_at": stamp(entry.MaskStartedAt), "mask_finished_at": stamp(entry.MaskFinishedAt), "mask_status": entry.MaskStatus(),
+		"restore_first_at": stamp(entry.RestoreFirstAt), "restore_last_at": stamp(entry.RestoreLastAt),
 		"received_at": stamp(entry.Time), "upstream_submitted_at": stamp(entry.SubmittedAt), "upstream_response_at": stamp(entry.UpstreamResponseAt),
 		"response_started_at": stamp(entry.ReturnedAt), "response_completed_at": responseCompleted, "completed_at": stamp(entry.CompletedAt),
 		"duration_ms": milliseconds(entry.Duration), "mask_duration_ms": milliseconds(entry.MaskDuration), "masked": entry.Masked, "upstream_attempts": attempts,

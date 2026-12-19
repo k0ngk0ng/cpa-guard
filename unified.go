@@ -13,6 +13,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/k0ngk0ng/cpa-guard/internal/mask"
+	"github.com/k0ngk0ng/cpa-guard/internal/session"
 )
 
 const defaultConfigFile = "config.toml"
@@ -52,6 +53,7 @@ type maskSettings struct {
 }
 
 type unifiedConfig struct {
+	Sessions  session.Config      `toml:"sessions,omitempty"`
 	Guard     guardSettings       `toml:"guard"`
 	Retry     retrySettings       `toml:"retry"`
 	Models    modelRules          `toml:"models"`
@@ -194,6 +196,7 @@ func parseUnified(raw []byte, dir string) (Config, unifiedConfig, error) {
 }
 
 type unifiedEnvelope struct {
+	Sessions  session.Config      `toml:"sessions"`
 	Guard     guardSettings       `toml:"guard"`
 	Retry     retrySettings       `toml:"retry"`
 	Models    modelRules          `toml:"models"`
@@ -212,6 +215,7 @@ func parseUnifiedMode(raw []byte, dir string, strict bool) (Config, unifiedConfi
 		return Config{}, document, fmt.Errorf("config.toml contains invalid TOML or business types")
 	}
 	document.Guard, document.Retry, document.Models, document.LegacyACL = envelope.Guard, envelope.Retry, envelope.Models, envelope.LegacyACL
+	document.Sessions = envelope.Sessions
 	maskErr := metadata.PrimitiveDecode(envelope.Mask, &document.Mask)
 	for _, key := range metadata.Undecoded() {
 		if len(key) == 0 || key[0] != "mask" {
@@ -224,6 +228,10 @@ func parseUnifiedMode(raw []byte, dir string, strict bool) (Config, unifiedConfi
 		return Config{}, document, fmt.Errorf("retry_statuses must not be empty")
 	}
 	cfg, err := loadProxyConfig(func(name string) string { return values[name] })
+	if err != nil {
+		return Config{}, document, err
+	}
+	cfg.Sessions, err = document.Sessions.Settings(dir)
 	if err != nil {
 		return Config{}, document, err
 	}

@@ -15,28 +15,31 @@ const historySize = 200
 const originalHistoryBytes = 32 << 20
 
 type auditEntry struct {
-	KeyID                                             string
-	Time                                              time.Time
-	RequestID, Client, Protocol, Path, Action, Reason string
-	Status                                            int
-	Kinds                                             map[string]int
-	Matches                                           []auditMatch
-	MatchCount, Omitted                               int
-	omittedMask, omittedWarn                          int
-	originalBytes                                     int
-	trace                                             *requestTrace
-	Attempts                                          []cpaAttempt
-	Completed                                         bool
-	SubmittedAt, UpstreamResponseAt                   time.Time
-	PrimaryRequestID                                  string
-	Method, APIKey, RemoteIP, Outcome                 string
-	RejectionReason, RequestedModel                   string
-	Masked, Warned                                    bool
-	AttemptCount                                      int
-	ReturnedAt, CompletedAt                           time.Time
-	MaskProcessed                                     bool
-	Duration, MaskDuration, ReturnDuration            time.Duration
-	UpstreamDuration, HeaderWait, RetryGap            time.Duration
+	SessionID, Bypass                                            string
+	MaskStartedAt, MaskFinishedAt, RestoreFirstAt, RestoreLastAt time.Time
+	MaskedKinds, WarningKinds                                    map[string]int
+	KeyID                                                        string
+	Time                                                         time.Time
+	RequestID, Client, Protocol, Path, Action, Reason            string
+	Status                                                       int
+	Kinds                                                        map[string]int
+	Matches                                                      []auditMatch
+	MatchCount, Omitted                                          int
+	omittedMask, omittedWarn                                     int
+	originalBytes                                                int
+	trace                                                        *requestTrace
+	Attempts                                                     []cpaAttempt
+	Completed                                                    bool
+	SubmittedAt, UpstreamResponseAt                              time.Time
+	PrimaryRequestID                                             string
+	Method, APIKey, RemoteIP, Outcome                            string
+	RejectionReason, RequestedModel                              string
+	Masked, Warned                                               bool
+	AttemptCount                                                 int
+	ReturnedAt, CompletedAt                                      time.Time
+	MaskProcessed                                                bool
+	Duration, MaskDuration, ReturnDuration                       time.Duration
+	UpstreamDuration, HeaderWait, RetryGap                       time.Duration
 }
 
 type auditTrail struct {
@@ -108,6 +111,7 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 }
 
 type auditView struct {
+	Recording          bool
 	Enabled            bool
 	Scope              string
 	Masked, Warned     uint64
@@ -195,6 +199,10 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 		w.Write(dashboardScript)
 		return
 	}
+	if r.URL.Path == "/guard/sessions" && g.audit.journal != nil && g.audit.journal.Archive != nil {
+		g.audit.journal.Archive.Dashboard(w, r)
+		return
+	}
 	if r.URL.Path == "/guard/keys" {
 		g.dashboardKeys(w, r)
 		return
@@ -238,6 +246,7 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	view.Recording = g.audit.journal != nil && g.audit.journal.Archive != nil
 	view.Enabled = g.maskingEnabled
 	switch {
 	case g.allowKeys == nil || g.allowKeys["*"]:

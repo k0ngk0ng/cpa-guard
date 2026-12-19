@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/k0ngk0ng/cpa-guard/internal/mask"
+	"github.com/k0ngk0ng/cpa-guard/internal/session"
 )
 
 const (
@@ -49,6 +50,7 @@ const (
 var version = "dev"
 
 type Config struct {
+	Sessions               *session.Settings
 	ListenAddr             string
 	Upstream               *url.URL
 	MaxAttempts            int
@@ -650,6 +652,7 @@ func (m *metrics) render(w http.ResponseWriter) {
 }
 
 type Proxy struct {
+	archive  *session.Store
 	cfg      Config
 	client   *http.Client
 	metrics  metrics
@@ -682,6 +685,14 @@ func newProxy(cfg Config) *Proxy {
 				return http.ErrUseLastResponse
 			},
 		},
+	}
+	if cfg.Sessions != nil {
+		var err error
+		proxy.archive, err = session.Open(cfg.Sessions)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Codex session archive unavailable, recording disabled. Check the directory, index and encryption key.")
+		}
+		proxy.journal.Archive = proxy.archive
 	}
 	if proxy.cfg.KeyControls == nil {
 		proxy.cfg.KeyControls, _ = mask.LoadKeyControls("")
@@ -878,11 +889,21 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	originalBody := body
+	var capture *session.Capture
+	if p.archive != nil && credentialError == nil && body != nil {
+		capture = p.archive.Begin(w, r, session.Source{
+			RequestID: requestID, KeyID: mask.KeyID(key), KeyLabel: maskAPIKey(key),
+			Data: body.data, Path: body.path, Size: body.size, Link: record.LinkSession,
+		})
+		if capture != nil {
+			w = capture
+		}
+	}
 	var exchange *mask.Exchange
 	if selectedMask != nil {
-		maskStart := time.Now()
+		record.MaskStarted()
 		body, exchange = p.prepareMask(w, r, body, selectedMask)
-		record.MaskProcessed(time.Since(maskStart))
+		record.MaskProcessed()
 		if exchange != nil {
 			r = r.Clone(r.Context())
 			r.Header.Set("Accept-Encoding", "identity")
@@ -899,6 +920,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.metrics.clientCancelled.Add(1)
 	}
 	p.logRequest(requestID, r, status, attempts, outcome, start)
+	if capture != nil {
+		var masked []byte
+		if body != nil && exchange != nil {
+			masked = body.data
+		}
+		capture.Finish(record.Timing(), masked)
+	}
 }
 
 func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange) (int, int, string) {
@@ -1146,4 +1174,5 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = server.Shutdown(ctx)
+	proxy.archive.Close()
 }

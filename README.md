@@ -10,11 +10,13 @@ Sign in at `/guard/` with the configured Mask administrator password, even when 
 
 Starting with v0.2.1, optional text masking runs inside cpa-guard on the same port 8217. The guard masks each request before retrying and restores placeholders in JSON and SSE responses. It preserves the original CPA credential, model ACL and retry-key policy. Starting with v0.2.3, masking requires `MASK_ENABLED=true` and reads `mask.json` from the working directory; use `MASK_CONFIG_FILE` only to override its path. Existing v0.2.2 masking users must add this switch when upgrading. The rules, model inference, cache/scheduler and restoration code reuse pinned Magpie sources, verified against independent reference outputs. No server-side CPA key or client allow list is needed. The standard guard binary includes the masking engine, while optional offline model weights remain a separate download. [Mask configuration](docs/masking.md)
 
+[Codex session recording](docs/sessions.md) is an opt-in server-side feature. For selected keys it archives Codex inputs before masking and final JSON or SSE outputs after restoration. The authenticated Sessions view offers a full audit export and a separate per-request Codex rollout download. It shows the destination folder and the exact `codex resume` command. The restore path is tested with Codex CLI 0.179.0 using `make test-codex-resume`. It requires no Codex client installation or changes. Archives contain sensitive original data, encrypted with a separate key.
+
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
 `MAX_ATTEMPTS` is the total number of attempts, including the first one. It is intentionally capped at 500. Retries use exponential backoff with jitter and honor a bounded `Retry-After`. `MAX_ELAPSED_MS` is a second safety budget; a client-side timeout or cancellation still wins and cannot be overridden by this proxy.
 
-The proxy never logs request paths, bodies, authorization headers, or upstream error bodies. Metrics are disabled by default because `/metrics` would otherwise be reachable through a broad ingress path; enable them only behind an internal-only route.
+Operational logs include the request path without its query string. They exclude request and response bodies and authorization headers. Session archives are stored separately. Metrics are disabled by default because `/metrics` would otherwise be reachable through a broad ingress path; enable them only behind an internal-only route.
 
 ## Unified configuration
 
@@ -163,6 +165,7 @@ configured, is checked first and can reject a request before any attempt.
 ```bash
 make lint
 make test
+make test-sessions
 make model
 make test-model-race
 make build

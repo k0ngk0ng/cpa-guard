@@ -113,6 +113,7 @@ func bounded(r io.Reader, n int64) ([]byte, error) {
 }
 
 type Exchange struct {
+	record   *RequestRecord
 	engine   *redact.Engine
 	protocol string
 	trace    *requestTrace
@@ -217,7 +218,7 @@ func (g *processor) prepare(w http.ResponseWriter, r *http.Request, maxBodyBytes
 	if len(x.counts) > 0 {
 		g.audit.record(d, "masked", "matches", 0, x.counts)
 	}
-	return b, &Exchange{engine: v.engine, protocol: p, trace: trace}, 0
+	return b, &Exchange{record: RequestRecordFrom(r.Context()), engine: v.engine, protocol: p, trace: trace}, 0
 }
 
 func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (int, error) {
@@ -238,7 +239,7 @@ func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (in
 		clearTransformedHeaders(w.Header())
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(status)
-		return status, relayEvents(w, res.Body, exchange.engine)
+		return status, relayEvents(w, res.Body, exchange.engine, exchange.record)
 	}
 	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") || ct == "application/octet-stream" || ct == "application/pdf" {
 		return copyOriginal()
@@ -260,6 +261,7 @@ func (exchange *Exchange) Forward(w http.ResponseWriter, res *http.Response) (in
 		out = exchange.restore(raw)
 	}
 	if !bytes.Equal(raw, out) {
+		exchange.record.restored()
 		clearTransformedHeaders(w.Header())
 	}
 	w.WriteHeader(status)

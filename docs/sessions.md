@@ -1,0 +1,105 @@
+# Codex 会话归档
+
+Guard 在服务器上记录经过代理的 Codex 会话。客户端沿用现有连接，无需部署插件。归档默认关闭，与 Mask 和重试策略独立。
+
+**启用前请确认采集范围和访问权限。** 会话可能包含未脱敏的源代码、个人信息、工具输出和密钥。归档在磁盘上加密，登录管理页的管理员可以查看、下载和删除所有归档。下载的 JSONL 为明文。建议仅对已获授权的 Key 开启，并通过 HTTPS 访问管理页。
+
+## 配置
+
+1. 为 Guard 服务配置独立的环境变量 `GUARD_SESSION_KEY`。首次部署可用 `openssl rand -hex 32` 生成随机值。将这个值放入服务的秘密管理配置并单独备份。不要在重启时重新生成。密钥至少需要 32 字节，丢失后无法还原历史。
+2. 在 `config.toml` 中启用 `[sessions]`，将 `allow_keys` 替换为要采集的 CPA Key。已有 `[mask]` 时，在该表中设置管理员密码或密码环境变量。关闭 Mask 时也能使用管理页。
+3. 在与服务相同的环境中运行 `./cpa-guard -check-config`。出现 `configuration valid` 后重启服务。使用安装器的部署还需让安装检查进程读取相同环境变量。统一配置模式不会加载旧 `.env`。
+4. 发送一次符合条件的 Codex 请求。登录 `/guard/`，打开「Sessions」，点击「刷新」。服务完成响应后异步入库。
+
+```toml
+[mask]
+enabled = false
+admin_key_env = "PAGOR_MASK_ADMIN_KEY"
+
+[sessions]
+enabled = true
+directory = "state/sessions"
+allow_keys = ["replace-with-cpa-key"]
+encryption_key_env = "GUARD_SESSION_KEY"
+retention_days = 30
+max_storage_gb = 50
+capture_attachments = false
+capture_raw_sse = false
+```
+
+| 选项 | 行为 |
+| --- | --- |
+| `enabled` | 默认 `false`。修改会话配置后需重启 |
+| `directory` | 默认 `state/sessions`，相对配置文件所在目录。一个归档目录供一个 Guard 实例写入 |
+| `allow_keys` | 启用时必须提供非空名单。`["*"]` 匹配所有有明确凭据的 Codex 请求。此名单不会授予模型访问权 |
+| `encryption_key_env` | 加密密钥的环境变量名称，默认 `GUARD_SESSION_KEY` |
+| `retention_days` | 默认 30。按会话最后活动时间保留，范围为 1 至 36500 天 |
+| `max_storage_gb` | 默认 50，单位为 GiB。统计加密 JSONL 与大对象，另需预留索引、临时文件和正在写入的数据空间 |
+| `capture_attachments` | 默认关闭。省略识别出的图片、音频和文件内容，保留类型与摘要。工具输出中的普通文本仍会保存 |
+| `capture_raw_sse` | 默认关闭。开启后额外保存解压后的最终 SSE 文本。禁用附件采集时，含媒体标记或无法完整解析的流会跳过此项 |
+
+## 采集边界
+
+Guard 在 ACL 和限流检查通过后读取脱敏前的请求，从最终响应写出层采集成功写入的字节。上游重试时丢弃的响应不会进入归档。网络写入成功不能证明用户已收到数据。中断、取消和不完整的流会保留已组装的内容并标记结果。
+
+仅处理 `POST /v1/responses` 和 `POST /v1/responses/compact` 的 JSON 请求，支持未压缩、gzip 和 Zstandard。解压仅用于归档，不会扩大 Mask 的处理范围。现有代理的 ACL、脱敏、重试与透传规则继续生效。WebSocket 帧、其他 Agent 和其他协议不在采集范围内。
+
+Guard 通过 Codex 的 `Originator`、`User-Agent`、`client_metadata.originator` 或携带会话、线程信息的 `x-codex-turn-metadata` 识别请求。客户端声明的标识仅用于分类。模型名、`prompt_cache_key` 和普通会话头都不足以单独触发采集。代理若改写这些标识，可能影响识别。
+
+归档按原始 Key 的指纹和会话 ID 隔离。优先读取请求正文中的 Codex 元数据，再读取兼容头 `session-id`、`session_id` 和 `thread-id`。缺少会话 ID 时使用线程 ID。两者都缺失时，已识别的 Codex 请求独立归档。Guard 不保存认证头、Cookie 或完整 HTTP 头。
+
+## 回溯和导出
+
+会话详情按请求展示新增消息，按线程和轮次分组。工具调用和结果可以展开。正文默认隐藏，点击「查看原文」才会从服务器读取。大段消息按需加载。「请求详情」可查看实时请求记录，记录离开内存窗口后会展示已归档的时间点。
+
+- 「导出完整归档」下载 `guard-archive-*.jsonl`，用于审计。文件包含所有分支、上下文引用、消息和请求记录。大对象会嵌回对应记录。
+- 顶部的「导出到 Codex」会下载最近一次归档请求所在的分支。选择某次请求旁的「导出至此」可回到指定步骤。两种方式都会沿父节点回溯到对应分支的起点，下载用于续聊的 `rollout-*.jsonl`。文件包含恢复用的 `session_meta`、模型上下文 `response_item` 和界面回放事件 `event_msg`。
+- 「删除」在确认后移除整个会话及其大对象。此操作无法撤销。客户端后续重新上传的历史可能再次进入新归档。
+
+### 在另一台电脑上恢复
+
+仅恢复可信来源的会话。文件含有未脱敏的消息、历史指令和工具输出。每次导出都会分配新的 UUID，以便和本机原会话分开保存。
+
+1. 在 `/guard/` 的「Sessions」中打开会话，点击顶部的「导出到 Codex」。若要恢复指定线程或更早的历史，请在目标请求旁点击「导出至此」。
+2. 查看目标电脑的 `~/.codex/config.toml`，在弹窗中填写 `model_provider` 的值。例如，配置为 `model_provider = "cpa"` 时填写 `cpa`。未配置时留空，默认使用 `openai`。填的是提供商标识，请勿填写 API Key 或模型名。点击「确定」。
+3. 按下载后的提示保留文件名，将文件复制到 `~/.codex/sessions/YYYY/MM/DD/`。目录日期以弹窗为准。目录不存在时先创建。若配置了 `CODEX_HOME`，配置文件和会话目录的根路径均使用该值。
+4. 在目标项目目录打开终端，运行弹窗中的 `codex resume <UUID>`。直接使用导出文件的新 UUID，避免受最近会话列表的项目筛选影响。
+
+旧版分支文件和完整审计归档不能直接用于续聊。若 Guard 中仍有原会话，请从「Sessions」重新导出，保留原文件作为备份。
+
+提示 `no rollout found` 时，检查目录、文件名、UUID 以及浏览器是否给文件名追加了编号。提示 `modelProviderNotConfigured` 时，核对目标电脑的提供商标识，重新导出并使用新命令。恢复操作不需要复制 SQLite 数据库。
+
+Guard 只能恢复经过代理的内容。客户端本地审批、未上传的工具结果、已省略的附件和未采集的前序上下文无法补回。消息时间为 Guard 初次观察到该项的请求或响应时间。恢复会话不会复制项目文件。
+
+### 完整归档的 JSONL 结构
+
+每行包含 `timestamp`、`type` 和 `payload`。时间为 UTC。消息和请求通过 `request_id` 关联现有 Guard 请求记录。
+
+| 类型 | 内容 |
+| --- | --- |
+| `session_meta` | 会话 ID、遮星 Key |
+| `context` | 首次出现的一组 `instructions`、`tools`，后续请求通过 `context` 编号引用 |
+| `response_item` | 原始输入或最终输出中的一项。`seq` 是会话内的消息编号，`parent` 指向上一项，`source` 指示输入或输出 |
+| `request` | 线程、轮次、模型、结果、重试次数、用量、脱敏和还原时间。`prefix` 为已复用的输入项数，`input_head` 和 `output_head` 分别指向输入和输出末项 |
+| `sse` | 可选的流式响应原文 |
+
+Guard 以父节点和消息指纹匹配历史。重传相同前缀时只写新增消息和本次请求记录。连续两次发送相同文本时，两条消息的位置不同，均会保留。历史回退或切换分支时保留原路径。`previous_response_id` 在同一线程内查找前序响应，找不到时标记 `missing_base`。压缩请求标记为 `compaction`。
+
+`masked_items` 记录本次请求中发生替换的输入消息编号。`first_masked_items` 仅记录首次发生替换的编号。工具定义等消息之外的匹配计入请求的类型统计。未执行、未命中、仅提醒、已替换和异常透传分别呈现。[请求时间点](masking.md#请求时间点)列出了具体时刻。
+
+## 存储和恢复
+
+`archives/<会话摘要>/rollout.jsonl` 和同目录下的 `blobs/` 是归档数据。单条较大的内容存放在 `blobs/` 中，同一会话内按内容复用。Guard 使用 AES-256-GCM 加密数据，文件权限为 `0600`。`index.sqlite` 保存定位所需的时间、计数、遮星 Key、请求编号和文件偏移等元数据。
+
+- 备份时先停止写入，再备份整个归档目录。独立保存相应的加密密钥。
+- 缺少索引时，启动会扫描 JSONL 重建索引。异常退出留下的未提交尾部会回退到最后一条完整请求。索引损坏时，停止服务并备份目录，再移开索引文件后启动。保留原始归档和大对象。
+- 启动时无法打开归档或验证原密钥时，Guard 会输出告警、停用归档并继续转发。检查服务环境、目录权限、剩余磁盘空间和其他写入进程。配置缺少密钥或名单等校验错误会在启动前报告。
+- 启动时和每小时按最后活动时间清理过期会话。容量超限时异步删除最早活动的整个会话，直到回到限额以内。备份、已下载的文件和实时请求列表各自独立。
+
+记录器使用有界队列，输入上限为 64 MiB 和 65,536 项，响应上限为 24 MiB，同时按 128 MiB 的采集字节预算限制在途任务。上限适用于归档，不改变代理请求上限。队列拥塞、超限或写入失败可能导致记录不完整。会话列表会提示当前进程累计的归档异常。进程正常退出时会等待已提交的写入任务结束。
+
+## 验证
+
+已使用 Codex CLI `0.179.0` 验证 `codex resume <UUID>` 和 `codex exec resume <UUID>`。运行 `make test-codex-resume` 可复现，需要本机有 `codex`、`agent-browser` 和 Chrome。该测试在独立的 `CODEX_HOME` 中运行真实 CLI，使用本地模拟 Responses 服务。它检查空目录和已有会话目录的导入、交互界面回放、再次续聊、浏览器下载及工具消息顺序。结果写入 `artifacts/codex-resume.jsonl` 和 `artifacts/guard-session-restore.png`。
+
+运行 `make test-sessions` 可生成 `artifacts/sessions.jsonl`、`artifacts/session-sample.jsonl` 和 `artifacts/session-branch.jsonl`。测试使用模拟 CPA 上游与合成消息，覆盖前缀复用、分支、跨 Key 隔离、重试、压缩、断流、附件和重启恢复。运行 `make test-admin-ui` 可用浏览器验证管理页，并生成 `artifacts/guard-session*.png`。

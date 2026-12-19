@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var packages = map[string]string{".": "main", "internal/mask": "mask", "internal/mask/guard": "guard", "internal/mask/guard/coreml": "coreml", "internal/magpie/redact": "redact", "internal/magpie/lazyre": "lazyre", "internal/magpie/pii": "pii", "internal/lint": "main", "e2e": "e2e"}
+var packages = map[string]string{".": "main", "internal/session": "session", "internal/mask": "mask", "internal/mask/guard": "guard", "internal/mask/guard/coreml": "coreml", "internal/magpie/redact": "redact", "internal/magpie/lazyre": "lazyre", "internal/magpie/pii": "pii", "internal/lint": "main", "e2e": "e2e"}
 var filename = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*\.go$`)
 
 func hasProseComments(file *ast.File) bool {
@@ -59,7 +59,7 @@ func inspect(path string) error {
 			return fmt.Errorf("%s: child processes are only allowed in E2E tests", path)
 		}
 	}
-	if strings.HasPrefix(dir, "internal/mask") {
+	if strings.HasPrefix(dir, "internal/mask") || dir == "internal/session" {
 		var listener bool
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -75,7 +75,7 @@ func inspect(path string) error {
 			return true
 		})
 		if listener {
-			return fmt.Errorf("%s: masking must use the guard listener", path)
+			return fmt.Errorf("%s: use the existing guard listener", path)
 		}
 	}
 	var bad string

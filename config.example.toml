@@ -41,3 +41,13 @@ directory = "models/astrlink-guard"
 min_score = 0.8
 mode = "auto"
 cache_directory = "models/astrlink-guard/cache"
+
+[sessions]
+enabled = false
+directory = "state/sessions"
+allow_keys = []
+encryption_key_env = "GUARD_SESSION_KEY"
+retention_days = 30
+max_storage_gb = 50
+capture_attachments = false
+capture_raw_sse = false

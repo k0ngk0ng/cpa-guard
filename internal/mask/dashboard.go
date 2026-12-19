@@ -175,12 +175,12 @@ dialog header{gap:6px}
 .matches th:nth-child(3){width:38%}
 .matches th:nth-child(4){width:12%}
 }
-</style></head>
+` + sessionStyles + `</style></head>
 <body><main data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
-<header><div><h1>Guard</h1><small>请求记录与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
+<header><div><h1>Guard</h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
-<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button><button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div>
+<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div>
 <section id="requests-view">
 <form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}">
 <label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
@@ -194,6 +194,7 @@ dialog header{gap:6px}
 <tbody id="guard-rows">{{template "guard-rows" .}}</tbody></table></div>
 <div class="page-footer"><span id="feed-count">共 {{.Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</span><button type="button" id="previous-page" {{if eq .Page 1}}disabled{{end}}>上一页</button><button type="button" id="next-page" {{if eq .Page .Pages}}disabled{{end}}>下一页</button></div>
 </section>
+{{if .Recording}}` + sessionLayout + `{{end}}
 <section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
 <div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>启用</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead>
 <tbody id="key-rows"></tbody></table></div>
@@ -233,7 +234,7 @@ const dashboardRows = `
 <div class="meta">
 <div><strong>{{.Method}} {{.Path}}</strong>{{if .Status}}<span>HTTP {{.Status}}</span>{{end}}{{template "result" .}}
 {{if or .RequestedModel .RejectionReason (ge .Status 400)}}<span class="requested-model"><small>请求模型</small>{{if .RequestedModel}}<code>{{.RequestedModel}}</code>{{else}}<small>未获取</small>{{end}}</span>{{end}}</div>
-<p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}</p>
+<p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}{{if .SessionID}} · <button type="button" data-session="{{.SessionID}}">查看会话</button>{{end}}</p>
 {{with .RejectionReason}}<div class="rejection"><strong>拒绝原因</strong>{{.}}</div>{{end}}
 </div>
 {{template "timing" .}}
@@ -259,6 +260,10 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 <h3>请求时间线 · UTC</h3>
 <ol class="steps">
 <li><strong>收到用户请求</strong>{{template "timestamp" .Time}}</li>
+{{if not .MaskStartedAt.IsZero}}
+<li><strong>开始脱敏</strong>{{template "timestamp" .MaskStartedAt}}{{if not .MaskProcessed}}<small>处理中</small>{{end}}</li>
+{{if .MaskProcessed}}<li><strong>{{if .Bypass}}脱敏透传{{else}}脱敏完成{{end}}</strong>{{template "timestamp" .MaskFinishedAt}}<small>{{if .Bypass}}{{if eq .Bypass "processing_limit"}}超出处理上限{{else if eq .Bypass "processing_failure"}}处理失败{{else}}格式不支持{{end}}{{else if .Masked}}已替换{{else if .Warned}}仅提醒{{else}}未命中{{end}}</small></li>{{end}}
+{{end}}
 {{if .Attempts}}
 <li><strong>首次提交上游</strong>{{template "timestamp" .SubmittedAt}}<small>提交前 <b>{{interval .Time .SubmittedAt}}</b></small></li>
 {{if not .UpstreamResponseAt.IsZero}}
@@ -274,6 +279,7 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 {{if not .ReturnedAt.IsZero}}<small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small>{{end}}</li>
 {{else if not .ReturnedAt.IsZero}}<li><strong>回传中</strong><small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small></li>{{end}}
 </ol>
+{{if not .RestoreFirstAt.IsZero}}<div class="restore-times"><span>首次还原{{template "timestamp" .RestoreFirstAt}}</span>{{if not (.RestoreLastAt.Equal .RestoreFirstAt)}}<span>{{if .Completed}}最后还原{{else}}最近还原{{end}}{{template "timestamp" .RestoreLastAt}}</span>{{end}}</div>{{end}}
 </div>
 {{end}}
 

@@ -183,6 +183,13 @@ func (w *ScopedWriter) Write(p []byte) (n int, err error) {
 	}
 	return
 }
+func (w *ScopedWriter) Restored() bool {
+	if len(w.writer.Put()) == 0 {
+		return false
+	}
+	clear(w.writer.Put())
+	return true
+}
 func (w *ScopedWriter) Finish() error {
 	if w.bypass {
 		return nil

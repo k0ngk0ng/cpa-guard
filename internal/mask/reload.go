@@ -126,5 +126,12 @@ func LoadDashboardWith(path string, decode func([]byte) (Config, error)) (*Servi
 
 func (r *Request) RecordBypass(request *http.Request, reason string) {
 	g := r.processor
-	g.audit.record(auditEntry{Protocol: routeFor(request).proto}, "passthrough", reason, 0, nil)
+	e := auditEntry{Protocol: routeFor(request).proto}
+	if record := RequestRecordFrom(request.Context()); record != nil {
+		record.mu.Lock()
+		record.entry.Bypass = reason
+		e.RequestID = record.entry.RequestID
+		record.mu.Unlock()
+	}
+	g.audit.record(e, "passthrough", reason, 0, nil)
 }

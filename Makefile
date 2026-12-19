@@ -46,3 +46,15 @@ test-model-race: prepare
 test-admin-ui: prepare
 	go build -race -o bin/cpa-guard-ui-test .
 	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-ui-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" CPA_GUARD_TEST_BROWSER=agent-browser AGENT_BROWSER_SOCKET_DIR="$(CURDIR)/.work/ab" AGENT_BROWSER_NO_VERSION_CHECK=1 go test -race -count=1 -run '^TestAuditBrowser' -json ./e2e > artifacts/admin-ui.jsonl || { cat artifacts/admin-ui.jsonl; exit 1; }
+
+.PHONY: test-sessions
+test-sessions: prepare
+	go build -race -o bin/cpa-guard-session-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-session-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -run '^TestSession' -json ./e2e > artifacts/sessions.jsonl || { cat artifacts/sessions.jsonl; exit 1; }
+
+.PHONY: test-codex-resume
+test-codex-resume: prepare
+	command -v codex
+	command -v agent-browser
+	go build -race -o bin/cpa-guard-resume-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-resume-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" CPA_GUARD_TEST_CODEX="$$(command -v codex)" CPA_GUARD_TEST_BROWSER=agent-browser AGENT_BROWSER_SOCKET_DIR="$(CURDIR)/.work/ab" AGENT_BROWSER_NO_VERSION_CHECK=1 go test -race -count=1 -run '^(TestAuditBrowserSessions|TestCodexResumeFromGuard)$$' -json ./e2e > artifacts/codex-resume.jsonl || { cat artifacts/codex-resume.jsonl; exit 1; }

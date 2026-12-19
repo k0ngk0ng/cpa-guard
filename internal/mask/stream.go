@@ -12,7 +12,7 @@ import (
 
 const eventLimit = 2 << 20
 
-func relayEvents(w http.ResponseWriter, body io.Reader, engine *redact.Engine) error {
+func relayEvents(w http.ResponseWriter, body io.Reader, engine *redact.Engine, record *RequestRecord) error {
 	writer := engine.NewWriter(w)
 	reader := bufio.NewReaderSize(body, 64<<10)
 	var event bytes.Buffer
@@ -38,12 +38,18 @@ func relayEvents(w http.ResponseWriter, body io.Reader, engine *redact.Engine) e
 			if _, writeErr := writer.Write(event.Bytes()); writeErr != nil {
 				return writeErr
 			}
+			if writer.Restored() {
+				record.restored()
+			}
 			event.Reset()
 			writer.Flush()
 		}
 		if err != nil {
 			if finishErr := writer.Finish(); finishErr != nil {
 				return finishErr
+			}
+			if writer.Restored() {
+				record.restored()
 			}
 			if errors.Is(err, io.EOF) {
 				return nil
