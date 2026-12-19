@@ -164,6 +164,12 @@
   const sessionDetail = document.querySelector("#session-detail");
   const sessionStatus = document.querySelector("#session-status");
   const sessionReveal = document.querySelector("#session-reveal");
+  const sessionEntry = document.querySelector("#session-entry");
+  const entryContent = document.querySelector("#entry-content");
+  const entryStatus = document.querySelector("#entry-status");
+  const entryTiming = document.querySelector("#session-timing");
+  let selectedEntry = null;
+  let entryGeneration = 0;
   const archive = {id: "", token: "", page: 1, index: 1, generation: 0, visible: false};
   const element = (tag, text = "", style = "") => {
     const node = document.createElement(tag);
@@ -193,7 +199,7 @@
     time.dateTime = value;
     return time;
   };
-  const sessionError = (error) => { sessionStatus.textContent = error.message || "读取会话失败"; };
+  const sessionError = (error) => { (sessionEntry?.open ? entryStatus : sessionStatus).textContent = error.message || "读取会话失败"; };
   const sessionCall = async (action, fields = {}) => {
     const response = await request("/guard/sessions", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": archive.token}, body: JSON.stringify({id: archive.id, action, ...fields})});
     if (!response.ok) throw new Error(response.status === 404 ? "会话或请求已过期" : "处理会话失败，请刷新后重试");
@@ -265,17 +271,14 @@
       modal.showModal();
     } catch (error) { sessionError(error); }
   };
-  const renderGroup = (group, reveal, focus) => {
+  const renderEntry = (group, reveal) => {
     const info = group.info;
-    const article = element("article", "", group.request_id === focus ? "focus" : "");
+    const article = document.createDocumentFragment();
     const head = element("div", "", "session-head");
     head.append(stamp(info.received_at, true), element("strong", info.model), element("small", actionName(info.request_kind)));
     if (info.result !== "completed") head.append(element("span", info.result === "incomplete" ? "未完成" : "失败", "issue"));
-    const inspect = sessionButton("请求详情", () => void showSessionRequest(group));
-    inspect.dataset.sessionRequest = group.request_id;
-    const rollout = sessionButton("导出至此", () => confirmAction("rollout", group.request_id));
-    rollout.dataset.rollout = group.request_id;
-    head.append(rollout, inspect);
+    head.append(element("small", `Thread ${info.thread_id}`));
+    if (info.turn_id) head.append(element("small", `Turn ${info.turn_id}`));
     const body = element("div", "", "session-body");
     for (const message of group.messages || []) body.append(renderMessage(message, group, reveal));
     if (!group.messages?.length) body.append(element("p", `引用已有消息 · 输入 #${info.input_head} · 输出 #${info.output_head}`, "session-message"));
@@ -296,47 +299,106 @@
       restore.append(stamp(info.restore_first_at)); audit.append(restore);
     }
     if (info.previous_response_id) audit.append(element("span", `前序响应 ${info.previous_response_id}`));
-    if (info.prefix) audit.append(element("span", `复用 ${info.prefix} 条`));
+    if (info.prefix) audit.append(element("span", `已存历史输入 ${info.prefix} 项`));
     if (info.missing_base) audit.append(element("span", "缺少前序响应"));
     if (info.usage?.output_tokens) audit.append(element("span", `输出 ${info.usage.output_tokens} tokens`));
     article.append(head, body, audit);
     return article;
   };
-  const loadSession = async (id, page = 0, visible = false, focus = "") => {
+
+  const loadEntry = async (visible) => {
+    const generation = ++entryGeneration;
+    archive.visible = false;
+    entryContent.replaceChildren();
+    entryStatus.textContent = "正在加载…";
+    sessionReveal.disabled = true;
+    try {
+      const data = await sessionCall(visible ? "reveal" : "detail", {request: selectedEntry.request_id});
+      if (generation !== entryGeneration || !sessionEntry.open) return;
+      const group = data.history[0];
+      if (group?.request_id !== selectedEntry.request_id) throw new Error("找不到这次请求");
+      archive.visible = visible;
+      sessionReveal.textContent = visible ? "隐藏原文" : "查看原文";
+      entryContent.replaceChildren(renderEntry(group, visible));
+      entryStatus.textContent = "";
+    } catch (error) {
+      if (generation === entryGeneration) sessionError(error);
+    } finally {
+      if (generation === entryGeneration) sessionReveal.disabled = false;
+    }
+  };
+  const openEntry = (group) => {
+    selectedEntry = group;
+    entryTiming.dataset.sessionRequest = group.request_id;
+    sessionEntry.showModal();
+    sessionEntry.scrollTop = 0;
+    void loadEntry(true);
+  };
+  const renderRow = (group, focus) => {
+    const info = group.info;
+    const row = element("article", "", group.request_id === focus ? "focus" : "");
+    const inspect = sessionButton("", () => openEntry(group));
+    inspect.className = "entry-open";
+    inspect.title = "查看本次请求的完整原文";
+    inspect.dataset.entry = group.request_id;
+    const turn = element("span", info.turn_id ? `Turn ${info.turn_id}` : "—", "turn");
+    turn.title = turn.textContent;
+    const model = element("strong", info.model || "—", "model");
+    model.title = info.model;
+    const status = info.result !== "completed" ? (info.result === "incomplete" ? "未完成" : "失败") : ({masked:"已脱敏",warned:"提醒",bypassed:"透传"}[info.mask_status] || "完成");
+    const summary = element("span", `输入 +${info.input_count - info.prefix} · 输出 ${info.output_count}`, "counts");
+    summary.title = `新增输入 ${info.input_count - info.prefix} 项，输出 ${info.output_count} 项`;
+    const time = stamp(info.received_at);
+    time.replaceChildren(element("span", info.received_at.slice(0, 10) + " ", "day"), info.received_at.slice(11, 19));
+    inspect.append(time, turn, model, summary, element("span", actionName(info.request_kind), "type"), element("span", status, info.result !== "completed" ? "issue" : info.mask_status === "masked" ? "hit" : ""), element("span", "详情", "entry-action"));
+    const rollout = sessionButton("导出到这条", () => confirmAction("rollout", group.request_id));
+    rollout.dataset.rollout = group.request_id;
+    row.append(inspect, rollout);
+    return row;
+  };
+  const loadSession = async (id, page = 0, focus = "") => {
     const generation = ++archive.generation;
     archive.id = id;
     archive.visible = false;
     sessionIndex.hidden = true;
     sessionDetail.hidden = false;
     sessionHistory.replaceChildren();
-    sessionReveal.textContent = "查看原文";
+    if (sessionEntry.open) sessionEntry.close();
     sessionStatus.textContent = "";
     try {
-      const data = await sessionCall(visible ? "reveal" : "detail", {page, request: focus});
+      const data = await sessionCall("summary", {page, request: focus});
       if (generation !== archive.generation) return;
-      archive.visible = visible;
       archive.page = data.page;
-      sessionReveal.textContent = visible ? "隐藏原文" : "查看原文";
       const first = data.history[0].info;
       document.querySelector("#session-title").textContent = `${first.session_id} · ${data.session.key}`;
       const content = document.createDocumentFragment();
-      let lastThread, lastTurn;
+      const threads = new Map();
       for (const group of data.history) {
         const info = group.info;
-        if (info.thread_id !== lastThread || info.turn_id !== lastTurn) {
-          const label = [`Thread ${info.thread_id}`, info.turn_id ? `Turn ${info.turn_id}` : "", info.parent_thread_id ? `Parent ${info.parent_thread_id}` : ""].filter(Boolean).join(" · ");
-          content.append(element("small", label, "session-head"));
-          lastThread = info.thread_id; lastTurn = info.turn_id;
+        if (!threads.has(info.thread_id)) {
+          const header = element("div", "", "thread-title");
+          const label = element("span", `Thread ${info.thread_id}`);
+          label.title = label.textContent;
+          header.append(label);
+          if (info.parent_thread_id) {
+            const parent = element("span", `Parent ${info.parent_thread_id}`);
+            parent.title = parent.textContent;
+            header.append(parent);
+          }
+          const entries = element("div", "", "thread-entries");
+          threads.set(info.thread_id, entries);
+          content.append(header, entries);
         }
-        content.append(renderGroup(group, visible, focus));
+        threads.get(info.thread_id).append(renderRow(group, focus));
       }
       sessionHistory.replaceChildren(content);
-      setPages("#session-detail-page", data, (n) => void loadSession(id, n, visible), `${data.session.requests} 次请求 · ${data.session.items} 条消息`);
+      setPages("#session-detail-page", data, (n) => void loadSession(id, n), `${data.session.requests} 次请求 · ${data.session.items} 条消息`);
       if (focus) sessionHistory.querySelector(".focus")?.scrollIntoView({block: "center"});
     } catch (error) { if (generation === archive.generation) sessionError(error); }
   };
   const clearSession = () => {
     ++archive.generation; archive.visible = false; archive.id = "";
+    if (sessionEntry.open) sessionEntry.close();
     sessionHistory.replaceChildren();
     document.querySelector("#session-detail-page").replaceChildren();
     document.querySelector("#session-title").textContent = "";
@@ -352,7 +414,7 @@
       const data = await response.json();
       if (generation !== archive.generation) return;
       archive.index = data.page; archive.token = data.csrfToken;
-      if (id) { void loadSession(id, 0, false, focus); return; }
+      if (id) { void loadSession(id, 0, focus); return; }
       const content = document.createDocumentFragment();
       for (const item of data.items) {
         const row = sessionButton("", () => void loadSession(item.id));
@@ -389,10 +451,10 @@
     confirm.dataset.request = requestId;
     document.querySelector("#session-provider-settings").hidden = action !== "rollout";
     confirm.querySelector("h2").textContent = action === "delete" ? "删除这条会话？" : (action === "rollout" ? "导出到 Codex？" : "导出完整归档？");
-    const scope = requestId ? "截至所选请求的分支" : "最近一次请求所在的分支";
+    const scope = requestId ? "从分支开始到所选请求，包含这条回答，不含后续请求。" : "下载最近一次请求所在的分支。";
     confirm.querySelector("p").textContent = {
       delete: "此会话的所有分支、消息和附件将从本机删除，无法撤销。",
-      rollout: `将下载${scope}原文，并显示保存目录和恢复命令。`,
+      rollout: `${scope}文件含未脱敏原文，下载后显示恢复命令。`,
       export: "包含所有分支和脱敏记录的明文 JSONL。如需续聊，请选择「导出到 Codex」。"
     }[action];
     confirm.showModal();
@@ -404,7 +466,17 @@
     });
     document.querySelector("#session-refresh").addEventListener("click", () => void loadSessions(archive.index));
     document.querySelector("#session-back").addEventListener("click", () => void loadSessions(archive.index));
-    sessionReveal.addEventListener("click", () => void loadSession(archive.id, archive.page, !archive.visible));
+    sessionReveal.addEventListener("click", () => void loadEntry(!archive.visible));
+    entryTiming.addEventListener("click", () => void showSessionRequest(selectedEntry));
+    sessionEntry.addEventListener("close", () => {
+      ++entryGeneration;
+      selectedEntry = null;
+      archive.visible = false;
+      entryContent.replaceChildren();
+      entryStatus.textContent = "";
+    });
+    const providerInput = document.querySelector("#session-provider");
+    try { providerInput.value = window.localStorage.getItem("guard.codexProvider") || ""; } catch { providerInput.value = ""; }
     const confirm = document.querySelector("#session-confirm");
     document.querySelector("#session-delete").addEventListener("click", () => confirmAction("delete"));
     document.querySelector("#session-resume").addEventListener("click", () => confirmAction("rollout"));
@@ -418,7 +490,7 @@
           await sessionCall("delete");
           if (id === archive.id) void loadSessions(archive.index);
         } else {
-          const provider = action === "rollout" ? document.querySelector("#session-provider").value.trim() : "";
+          const provider = action === "rollout" ? providerInput.value.trim() : "";
           const {file, filename} = await sessionCall(action, {request: requestId, provider});
           const rollout = filename.match(/^rollout-(\d{4})-(\d{2})-(\d{2})T\d{2}-\d{2}-\d{2}-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/);
           if (action === "rollout" && !rollout) throw new Error("导出文件名不符合 Codex 要求");
@@ -426,6 +498,7 @@
           link.href = URL.createObjectURL(file); link.download = filename;
           link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
           if (rollout && action === "rollout") {
+            try { window.localStorage.setItem("guard.codexProvider", provider); } catch { providerInput.value = provider; }
             document.querySelector("#session-filename").textContent = filename;
             document.querySelector("#session-folder").textContent = `~/.codex/sessions/${rollout[1]}/${rollout[2]}/${rollout[3]}/`;
             document.querySelector("#session-command").textContent = `codex resume ${rollout[4]}`;

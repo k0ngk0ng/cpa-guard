@@ -59,13 +59,13 @@ func (s *Store) rollout(w http.ResponseWriter, row summary, request, provider st
 	if err := record.Scan(&request, &start, &end); err != nil {
 		return err
 	}
-	var b boundary
-	if err := s.read(row, start, end, func(e event) error {
-		if e.Type == "request" && e.Request == request {
-			return json.Unmarshal(e.Payload, &b)
-		}
-		return nil
-	}); err != nil {
+	f, err := s.root.Open(archivePath(row.ID))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, err := s.readBoundary(row, f, span{request: request, start: start, end: end})
+	if err != nil {
 		return err
 	}
 	if b.Thread == "" {
@@ -75,11 +75,6 @@ func (s *Store) rollout(w http.ResponseWriter, row summary, request, provider st
 	if err != nil {
 		return err
 	}
-	f, err := s.root.Open(archivePath(row.ID))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	id := newRolloutID()
 	at := b.Started.UTC()

@@ -71,7 +71,14 @@ CREATE INDEX IF NOT EXISTS recent ON sessions(updated DESC);
 CREATE TABLE IF NOT EXISTS spans(
     id TEXT,n INTEGER,start INTEGER,end INTEGER,request TEXT,PRIMARY KEY(id,n));
 CREATE INDEX IF NOT EXISTS request_ids ON spans(id,request);
-CREATE TABLE IF NOT EXISTS nodes(id TEXT,seq INTEGER,parent INTEGER,start INTEGER,end INTEGER,PRIMARY KEY(id,seq));`
+CREATE TABLE IF NOT EXISTS nodes(id TEXT,seq INTEGER,parent INTEGER,start INTEGER,end INTEGER,PRIMARY KEY(id,seq));
+CREATE TABLE IF NOT EXISTS session_changes (
+    revision INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, removed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sync_state (
+    singleton INTEGER PRIMARY KEY, epoch TEXT NOT NULL, floor INTEGER NOT NULL);
+INSERT OR IGNORE INTO sync_state VALUES (1,lower(hex(randomblob(16))),0);
+INSERT INTO session_changes(id) SELECT id FROM sessions WHERE requests>0
+    AND NOT EXISTS(SELECT 1 FROM session_changes c WHERE c.id=sessions.id) ORDER BY updated,id;`
 
 func Open(cfg *Settings) (*Store, error) {
 	if cfg == nil {
@@ -288,6 +295,11 @@ func (s *Store) commit(row summary, spans []span, nodes []nodeOffset, rebuild bo
 	if err != nil {
 		return err
 	}
+	if row.Requests > 0 {
+		if _, err = tx.Exec("INSERT OR REPLACE INTO session_changes(id) VALUES(?)", row.ID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -303,21 +315,31 @@ func (s *Store) remove(id string) error {
 		return err
 	}
 	s.take(id)
-	if _, err := s.db.Exec("DELETE FROM nodes WHERE id=?", id); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec("DELETE FROM spans WHERE id=?", id); err != nil {
+	defer tx.Rollback()
+	for _, statement := range []string{"DELETE FROM nodes WHERE id=?", "DELETE FROM spans WHERE id=?", "DELETE FROM sessions WHERE id=?"} {
+		if _, err := tx.Exec(statement, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("INSERT OR REPLACE INTO session_changes(id,removed) VALUES(?,?)", id, time.Now().UnixNano()); err != nil {
 		return err
 	}
-	_, err = s.db.Exec("DELETE FROM sessions WHERE id=?", id)
-	if err == nil {
-		s.used.Add(-row.Size)
+	if err := tx.Commit(); err != nil {
+		return err
 	}
-	return err
+	s.used.Add(-row.Size)
+	return nil
 }
 
 func (s *Store) prune() error {
 	cutoff := time.Now().Add(-s.cfg.retention).UnixNano()
+	if err := s.pruneChanges(cutoff); err != nil {
+		return err
+	}
 	for {
 		var id string
 		var ts int64

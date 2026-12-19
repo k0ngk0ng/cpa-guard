@@ -19,7 +19,7 @@ cp config.example.toml config.toml
 | `[retry]` | 重试次数、等待预算、退避、状态码、429 开关、SSE 缓冲，以及使用重试的 `allow_keys` |
 | `[models."模型名"]` | 与原 TOML ACL 相同的模型访问规则，使用 `allow_keys` |
 | `[legacy_acl]` | 迁移旧 JSON 的按 Key 模型白名单，保留未知 Key 拒绝访问的语义；不能与 `[models]` 同时使用 |
-| `[sessions]` | [Codex 会话归档](sessions.md)，默认关闭。设置 `enabled = true` 和 `allow_keys` 即可，Guard 默认自动管理归档密钥 |
+| `[sessions]` | [Codex 会话归档](sessions.md)，默认关闭。设置 `enabled = true` 和 `allow_keys` 即可，Guard 默认自动管理归档密钥。可选的 `sync_token` 用于[只读同步 API](session-sync.md) |
 | `[mask]` | `enabled`、`seed`、`allow_keys`、可选的 `admin_key` |
 | `[mask.policy]` | 关键词、规则、放行值、动作、分类、附件策略，与原 Mask JSON 的同名字段一致 |
 | `[mask.local_model]` | 模型目录、阈值、自动或严格模式、等待预算及缓存目录 |
@@ -122,6 +122,6 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 
 回退到 0.2.x 前，需要恢复对应的 `.env`、模型 ACL 和 Mask JSON。0.2.x 不读取 `config.toml`；如果旧文件丢失，旧安装器可能生成默认 `.env`，导致重试预算和权限规则与原部署不同。保留旧文件和备份，直到确认回退路径可用。
 
-打开 `/guard/`，在登录页输入 `[mask] admin_key` 或 `admin_key_env` 指定的管理员密码。Mask 关闭时也可登录。原 `/admin/masking` 地址会跳转到新页面。管理接口已移除 HTTP Basic 认证，自动化客户端需要通过 `POST /guard/login` 提交表单字段 `password`，并在后续管理请求中携带返回的会话 Cookie。
+打开 `/guard/`，在登录页输入 `[mask] admin_key` 或 `admin_key_env` 指定的管理员密码。Mask 关闭时也可登录。原 `/admin/masking` 地址会跳转到新页面。管理接口已移除 HTTP Basic 认证，自动化客户端需要通过 `POST /guard/login` 提交表单字段 `password`，并在后续管理请求中携带返回的会话 Cookie。定时同步 Codex 会话可使用[只读同步 API](session-sync.md)，无需登录管理页。
 
 Key 启用、RPM 和并发限制通过 `/guard/` 的 Key 管理维护，默认无限制。运行策略保存于同目录 `state/keys.toml`，无需修改现有配置；备份时同时保留该状态文件。可选 `[guard] key_state_file` 可指定其他持久路径。

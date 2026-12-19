@@ -12,6 +12,8 @@ Starting with v0.2.1, optional text masking runs inside cpa-guard on the same po
 
 [Codex session recording](docs/sessions.md) is an opt-in server-side feature. For selected keys it archives Codex inputs before masking and final JSON or SSE outputs after restoration. The authenticated Sessions view offers a full audit export and a separate per-request Codex rollout download. It shows the destination folder and the exact `codex resume` command. The restore path is tested with Codex CLI 0.179.0 using `make test-codex-resume`. It requires no Codex client installation or changes. Set `enabled = true` and `allow_keys` in `[sessions]`. Guard generates the archive key on first use. Back up `state/sessions.key` separately from the recordings.
 
+For scheduled backups, set `sync_token` in `[sessions]` to enable the [read-only session API](docs/session-sync.md). Poll `GET /guard/api/v1/sessions` with a cursor and download only newly recorded requests. The token grants access to unmasked content in all recorded sessions. Use HTTPS and keep downloaded files private.
+
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
 `MAX_ATTEMPTS` is the total number of attempts, including the first one. It is intentionally capped at 500. Retries use exponential backoff with jitter and honor a bounded `Retry-After`. `MAX_ELAPSED_MS` is a second safety budget; a client-side timeout or cancellation still wins and cannot be overridden by this proxy.

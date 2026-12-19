@@ -776,6 +776,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		return
 	}
+	if r.URL.Path == session.APIPath || strings.HasPrefix(r.URL.Path, session.APIPath+"/") {
+		p.archive.SyncAPI(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/guard/") {
 		admin := p.cfg.MaskAdmin
 		if admin == nil {

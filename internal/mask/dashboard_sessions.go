@@ -19,13 +19,32 @@ const sessionStyles = `
 .session-actions{display:flex;gap:6px;flex-wrap:wrap}
 #session-resume,.primary-action{background:var(--accent);border-color:var(--accent);color:var(--card)}
 #session-delete{color:var(--warn)}
-#session-history{max-width:980px;margin:0 auto}
-#session-history article{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:14px 0}
-#session-history article.focus{border-color:var(--accent)}
-.session-head{padding:12px 18px;border-bottom:1px solid var(--line);font-size:.9rem}
+#session-history{margin:0 auto}
+.thread-title{display:flex;gap:12px;min-width:0;margin:18px 0 6px;color:var(--soft);font:.88rem/1.5 ui-monospace,monospace}
+.thread-title span,.entry-open span,.entry-open strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-title span:first-child{color:var(--accent)}
+.thread-entries{overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+#session-history article{display:flex;align-items:center;gap:10px;min-width:0;padding-right:12px}
+#session-history article+article{border-top:1px solid var(--line)}
+#session-history article:hover,#session-history article.focus{background:var(--tint)}
+#session-history article.focus{box-shadow:inset 3px 0 var(--accent)}
+.entry-open{min-width:0;flex:1;display:grid;align-items:center;grid-template-columns:142px minmax(78px,1fr) minmax(75px,1fr) minmax(78px,1.1fr) minmax(64px,.8fr) 55px 34px;text-align:left;gap:12px;padding:11px 2px 11px 16px;background:none;border:none;border-radius:0;font-size:.9rem}
+.entry-open:focus-visible{outline-offset:-3px}
+.entry-open time{white-space:nowrap}
+.entry-open .turn{font: .85rem ui-monospace,monospace;color:var(--soft)}
+.entry-open .entry-action,.entry-open .hit{color:var(--accent);font-weight:600}
+.entry-open .issue{color:var(--warn)}
+#session-history [data-rollout]{white-space:nowrap;padding:3px 8px;font-size:.86rem}
+#session-entry{width:min(920px,calc(100vw - 24px))}
+#session-entry header h2{margin-right:auto}
+#session-entry header{flex-wrap:wrap}
+#entry-content .session-head{padding:0 0 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.session-head{font-size:.9rem;overflow-wrap:anywhere}
 .session-head small{overflow-wrap:anywhere}
-.session-head button{font-size:.88rem;padding:3px 8px}
-.session-head .issue{color:var(--warn)}
+#entry-content .session-audit{padding:12px 0 0}
+#entry-content .session-body{padding:0}
+#entry-content .session-message{max-width:100%;min-width:0}
+#entry-content .session-head .issue{color:var(--warn)}
 .session-body{padding:4px 18px}
 .session-body h3{margin:0;font-weight:600;font-size:.94rem}
 .session-message{padding:14px 0;overflow-wrap:anywhere}
@@ -52,9 +71,14 @@ const sessionStyles = `
 @media(max-width:900px){
 main>header>:first-child small{display:none}
 main>header button{white-space:nowrap}
-.session-head strong{overflow-wrap:anywhere}
-div.session-head time{flex-basis:100%}
-div.session-head button:first-of-type{margin-left:auto}
+.entry-open{grid-template-columns:66px minmax(44px,1fr) 50px 32px;gap:7px;padding:12px 0 12px 10px;font-size:.86rem}
+.entry-open .day,.entry-open .turn,.entry-open .model,.entry-open .type{display:none}
+.entry-open time{overflow:hidden;max-width:64px}
+#session-history article{gap:6px;padding-right:6px}
+#session-history [data-rollout]{padding:3px 5px;font-size:.8rem}
+#session-entry header{gap:6px}
+#session-entry header button{padding:4px 6px}
+#session-entry header h2{flex-basis:100%}
 .session-list>.session-row{display:none}
 .session-row{grid-template-columns:repeat(3,1fr);gap:6px 10px;padding:12px}
 .session-row .session-name{grid-column:1/-1}
@@ -77,15 +101,23 @@ const sessionLayout = `
 </div>
 <div id="session-detail" hidden>
 <div class="session-nav"><button type="button" id="session-back">返回列表</button><h2 id="session-title"></h2>
-<div class="session-actions"><button id="session-resume" type="button">导出到 Codex</button><button id="session-reveal" type="button">查看原文</button><button type="button" id="session-export">导出完整归档</button><button type="button" id="session-delete">删除</button></div></div>
+<div class="session-actions"><button id="session-resume" type="button">导出到 Codex</button><button type="button" id="session-export">导出完整归档</button><button type="button" id="session-delete">删除</button></div></div>
 <div id="session-history"></div>
 <div class="session-page" id="session-detail-page"></div>
 </div>
+<dialog id="session-entry" aria-labelledby="entry-title">
+<header><h2 id="entry-title">会话详情</h2>
+<button type="button" id="session-reveal">隐藏原文</button>
+<button type="button" id="session-timing" data-session-request>请求详情</button>
+<button type="button" data-close="session-entry">关闭</button></header>
+<p id="entry-status" class="feed-status" role="status"></p>
+<div id="entry-content"></div>
+</dialog>
 <dialog id="session-confirm"><h2></h2><p></p>
 <div id="session-provider-settings" hidden>
 <label for="session-provider">目标 Codex 的 <code>model_provider</code></label>
 <input id="session-provider" maxlength="128" placeholder="openai" autocomplete="off" spellcheck="false" aria-describedby="session-provider-hint">
-<small id="session-provider-hint">填写目标电脑 <code>~/.codex/config.toml</code> 中的值，不含引号。未设置时留空，默认使用 <code>openai</code>。</small>
+<small id="session-provider-hint">填写目标电脑 <code>~/.codex/config.toml</code> 中的值，不含引号。留空使用 <code>openai</code>。此浏览器会记住上次使用的标识。</small>
 </div>
 <form method="dialog"><button value="cancel" autofocus>取消</button><button class="primary-action" value="confirm">确定</button></form></dialog>
 <dialog id="session-restore" aria-labelledby="session-restore-title">

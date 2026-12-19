@@ -2,12 +2,15 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"unicode"
@@ -37,7 +40,7 @@ type message struct {
 
 type group struct {
 	Request  string    `json:"request_id"`
-	Messages []message `json:"messages"`
+	Messages []message `json:"messages,omitempty"`
 	Info     boundary  `json:"info"`
 }
 
@@ -92,21 +95,96 @@ func (s *Store) list(page int) (any, error) {
 	return map[string]any{"csrfToken": s.csrf, "items": items, "total": count, "page": page, "pages": pages, "gaps": s.dropped.Load()}, rows.Err()
 }
 
+func (s *Store) readBoundary(row summary, f *os.File, r span) (boundary, error) {
+	var b boundary
+	if r.start < 0 || r.end <= r.start || r.end > row.end {
+		return b, errors.New("invalid request range")
+	}
+	for size := int64(2048); ; size *= 2 {
+		offset := max(r.start, r.end-size)
+		data := make([]byte, r.end-offset)
+		if _, err := f.ReadAt(data, offset); err != nil {
+			return b, err
+		}
+		i := bytes.LastIndexByte(data[:len(data)-1], '\n') + 1
+		if i == 0 && offset > r.start {
+			continue
+		}
+		e, err := s.openLine(row.ID, offset+int64(i), data[i:])
+		if err != nil {
+			return b, err
+		}
+		if e.Type != "request" || e.Request != r.request {
+			return b, errors.New("invalid request boundary")
+		}
+		if err := json.Unmarshal(e.Payload, &b); err != nil {
+			return b, err
+		}
+		return b, nil
+	}
+}
+
+func (s *Store) summaries(row summary, first, last int) ([]group, error) {
+	rows, err := s.db.Query("SELECT request,start,end FROM spans WHERE id=? AND n BETWEEN ? AND ? ORDER BY n", row.ID, first, last)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var spans []span
+	for rows.Next() {
+		var r span
+		if err := rows.Scan(&r.request, &r.start, &r.end); err != nil {
+			return nil, err
+		}
+		spans = append(spans, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	f, err := s.root.Open(archivePath(row.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	result := make([]group, 0, len(spans))
+	for _, r := range spans {
+		b, err := s.readBoundary(row, f, r)
+		if err != nil {
+			return nil, err
+		}
+		b.Error, b.Usage, b.MaskedItems, b.NewMasks, b.Kinds, b.Warnings = nil, nil, nil, nil, nil, nil
+		b.ResponseID, b.Previous = "", ""
+		result = append(result, group{Request: r.request, Info: b})
+	}
+	return result, nil
+}
+
 func (s *Store) detail(row summary, a action) (any, error) {
 	pages := max(1, (row.Requests+pageLimit-1)/pageLimit)
 	page := a.Page
 	if page < 1 || page > pages {
 		page = pages
 	}
+	var n int
 	if a.Request != "" {
-		var n int
 		if err := s.db.QueryRow("SELECT n FROM spans WHERE id=? AND request=?", a.ID, a.Request).Scan(&n); err != nil {
 			return nil, err
 		}
 		page = (n-1)/pageLimit + 1
 	}
+	first, last := (page-1)*pageLimit+1, min(row.Requests, page*pageLimit)
+	if a.Action == "summary" {
+		groups, err := s.summaries(row, first, last)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"history": groups, "page": page, "pages": pages, "session": row}, nil
+	}
+	if n != 0 {
+		first, last = n, n
+	}
 	var start, end int64
-	err := s.db.QueryRow("SELECT min(start),max(end) FROM spans WHERE id=? AND n BETWEEN ? AND ?", a.ID, (page-1)*pageLimit+1, min(row.Requests, page*pageLimit)).Scan(&start, &end)
+	err := s.db.QueryRow("SELECT min(start),max(end) FROM spans WHERE id=? AND n BETWEEN ? AND ?", a.ID, first, last).Scan(&start, &end)
 	if err != nil {
 		return nil, err
 	}
@@ -160,15 +238,19 @@ func (s *Store) detail(row summary, a action) (any, error) {
 	return map[string]any{"history": groups, "page": page, "pages": pages, "session": row}, nil
 }
 
-func (s *Store) export(w http.ResponseWriter, row summary) error {
-	if _, err := s.name(row); err != nil {
+func (s *Store) archiveRange(w http.ResponseWriter, row summary, q url.Values) error {
+	snap, err := s.openSnapshot(row, q)
+	if err != nil {
 		return err
 	}
+	defer snap.file.Close()
+	w.Header().Set("X-Guard-Generation", snap.generation)
+	w.Header().Set("X-Guard-Through", strconv.Itoa(snap.through))
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="guard-archive-`+row.ID[:16]+`.jsonl"`)
 	encoder := json.NewEncoder(w)
 	encoder.SetEscapeHTML(false)
-	return s.read(row, 0, row.end, func(e event) error {
+	return s.readRange(row.ID, snap.file, snap.start, snap.end, func(e event) error {
 		if err := s.hydrate(row.ID, &e); err != nil {
 			return err
 		}
@@ -216,14 +298,14 @@ func (s *Store) Dashboard(w http.ResponseWriter, r *http.Request) {
 			row, err = s.find(a.ID)
 			if err == nil {
 				switch a.Action {
-				case "detail", "reveal", "item":
+				case "summary", "detail", "reveal", "item":
 					result, err = s.detail(row, a)
 				case "export", "rollout":
 					s.files.RUnlock()
 					if a.Action == "rollout" {
 						err = s.rollout(w, row, a.Request, first(strings.TrimSpace(a.Provider), "openai"))
 					} else {
-						err = s.export(w, row)
+						err = s.archiveRange(w, row, nil)
 					}
 					if errors.Is(err, sql.ErrNoRows) {
 						http.NotFound(w, r)

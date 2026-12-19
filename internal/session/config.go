@@ -15,6 +15,7 @@ type Config struct {
 	Enabled            bool     `toml:"enabled"`
 	Directory          string   `toml:"directory"`
 	AllowKeys          []string `toml:"allow_keys"`
+	SyncToken          string   `toml:"sync_token,omitempty"`
 	EncryptionKey      string   `toml:"encryption_key,omitempty"`
 	EncryptionKeyEnv   string   `toml:"encryption_key_env,omitempty"`
 	RetentionDays      int      `toml:"retention_days"`
@@ -30,6 +31,7 @@ type Settings struct {
 	keys                map[string]bool
 	attachments, rawSSE bool
 	cipher              cipher.AEAD
+	syncKey             *[32]byte
 }
 
 func digest(data string) string {
@@ -55,6 +57,14 @@ func (c Config) Settings(base string) (*Settings, error) {
 	}
 	if c.RetentionDays < 1 || c.RetentionDays > 36500 || c.MaxStorageGB < 1 || c.MaxStorageGB > 1<<20 || len(c.AllowKeys) == 0 {
 		return nil, errors.New("sessions requires allow_keys, retention_days in 1..36500 and max_storage_gb in 1..1048576")
+	}
+	var syncKey *[32]byte
+	if c.SyncToken != "" {
+		if len(c.SyncToken) < 32 || len(c.SyncToken) > 1024 || strings.IndexFunc(c.SyncToken, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+			return nil, errors.New("sessions.sync_token must contain 32 to 1024 visible ASCII characters")
+		}
+		hash := sha256.Sum256([]byte(c.SyncToken))
+		syncKey = &hash
 	}
 	var aead cipher.AEAD
 	if c.EncryptionKey != "" || c.EncryptionKeyEnv != "" {
@@ -83,6 +93,6 @@ func (c Config) Settings(base string) (*Settings, error) {
 		directory: c.Directory, keyFile: filepath.Join(base, "state", "sessions.key"),
 		retention: time.Duration(c.RetentionDays) * 24 * time.Hour,
 		limit:     int64(c.MaxStorageGB) << 30, keys: keys,
-		attachments: c.CaptureAttachments, rawSSE: c.CaptureRawSSE, cipher: aead,
+		attachments: c.CaptureAttachments, rawSSE: c.CaptureRawSSE, cipher: aead, syncKey: syncKey,
 	}, nil
 }
