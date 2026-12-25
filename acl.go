@@ -141,7 +141,7 @@ func requestAPIKey(r *http.Request) (string, *httpError) {
 }
 
 func (policy *modelPolicy) authorize(r *http.Request, body *spooledBody) (string, *httpError) {
-	if policy.unrestricted() {
+	if policy.unrestricted() || isWebSocketRequest(r) {
 		return "", nil
 	}
 	if err := checkModelEndpoint(r); err != nil {
@@ -181,10 +181,9 @@ func checkModelEndpoint(r *http.Request) *httpError {
 		return aclForbidden("此接口不在受模型权限限制的 Key 可访问的接口列表中。")
 	}
 	if upgrade := r.Header.Get("Upgrade"); upgrade != "" {
-		if strings.EqualFold(upgrade, "websocket") {
-			return aclForbidden("此 Key 受模型权限限制，不能使用 WebSocket。请使用 POST 请求并在 JSON 中指定 model。")
+		if !strings.EqualFold(upgrade, "websocket") {
+			return aclForbidden("此 Key 受模型权限限制，不允许通过 Upgrade 切换协议。")
 		}
-		return aclForbidden("此 Key 受模型权限限制，不允许通过 Upgrade 切换协议。")
 	}
 	if r.Method != http.MethodPost {
 		return aclForbidden("此 Key 受模型权限限制。请使用 POST " + r.URL.Path + "，并在 JSON 请求体中指定 model。")

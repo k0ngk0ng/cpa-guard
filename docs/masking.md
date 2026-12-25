@@ -1,6 +1,6 @@
 # guard 内置 Mask
 
-cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON 或 SSE 响应时还原占位符。所有能力运行在同一个 guard 进程中，共用现有的 8217 端口。内置 Mask 从 v0.2.1 开始提供。
+cpa-guard 在转发请求时执行文本脱敏，并在返回 JSON、SSE 或 WebSocket 响应时还原占位符。所有能力运行在同一个 guard 进程中，共用现有的 8217 端口。内置 Mask 从 v0.2.1 开始提供。
 
 当前修复遵循：Mask 处理失败时保留原始内容继续转发，不因附件、模型故障或脱敏处理上限拒绝或截断业务流量。guard 原有的 ACL、正文上限和上游错误处理仍然生效。
 
@@ -72,6 +72,7 @@ Mask 保留原始凭据、模型名和协议路径。guard 的模型 ACL 先检�
 | 协议 | 支持的接口 |
 | --- | --- |
 | OpenAI | `POST /v1/chat/completions`、`POST /v1/responses` |
+| OpenAI WebSocket | `GET /v1/responses` 升级后，按消息执行模型权限检查、脱敏及响应还原；同一连接支持多轮交互 |
 | Anthropic | `POST /v1/messages`、`POST /v1/messages/count_tokens` |
 | Gemini | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`，也支持 `/v1/models/{model}:…` |
 | 模型目录 | `GET /v1/models`、`GET /v1beta/models`；保留 guard 对 `/v1/models` 的 ACL 过滤 |
@@ -79,6 +80,8 @@ Mask 保留原始凭据、模型名和协议路径。guard 的模型 ACL 先检�
 Mask 支持从 `Authorization: Bearer`、`X-Api-Key`、`X-Goog-Api-Key` 其中一个请求头选择凭据。缺失、格式错误、多来源或查询参数凭据会跳过 Mask，交由原 guard ACL 和 CPA 处理。Gemini 流式 SSE 可使用 `?alt=sse`，Anthropic 可使用 `?beta=true`。启用模型 ACL 后，仍受 guard 原有的接口和查询参数限制。
 
 模型目录带正文、未知接口、不支持的查询参数或正文格式均跳过 Mask，继续原代理流程。`/healthz`、`/readyz` 和按原配置启用的 `/metrics` 继续由 guard 提供。
+
+WebSocket 默认启用，无需额外开关，也不受模型 ACL 的传输方式限制。连接沿用握手时的 Key，每条消息先检查模型权限，再按该 Key 的 Mask 配置处理。受模型限制的 Key 必须在每条数据消息的 JSON 顶层显式提供小写 `model`；无权访问的模型返回状态为 `403` 的 WebSocket 错误事件，缺失、重复或无效模型返回 `400`，均不转发该消息且保持连接。握手查询参数不会替代消息中的模型。压缩和分片在消息处理前解码；响应占位符跨多个流式事件时仍会还原。升级成功后不会重连重放，`MAX_ELAPSED_MS` 只限制握手重试阶段。请求记录覆盖整个连接时长，会话归档目前仍采集 HTTP JSON 和 SSE 请求。
 
 ## 脱敏策略
 

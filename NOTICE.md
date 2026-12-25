@@ -6,6 +6,8 @@ Runtime dependencies include [BurntSushi/toml](https://github.com/BurntSushi/tom
 
 Guard uses [klauspost/compress](https://github.com/klauspost/compress) under [BSD-3-Clause](licenses/klauspost-compress-BSD.txt) to check completion events and decode Zstandard data for archive processing.
 
+WebSocket transport uses [coder/websocket](https://github.com/coder/websocket) under [ISC](licenses/coder-websocket-ISC.txt). WebSocket interoperability tests also use [gorilla/websocket](https://github.com/gorilla/websocket) under [BSD-2-Clause](licenses/gorilla-websocket-BSD.txt).
+
 The interactive Codex resume test uses [creack/pty](https://github.com/creack/pty) under [MIT](licenses/creack-pty.txt).
 
 The optional [AstrLink Guard model](https://huggingface.co/QuantumNous/astrlink-guard/tree/7216b6a3b897ef903d4b1ba367ae6fb95b0fa5e4) is published by QuantumNous under Apache-2.0. The model files are downloaded separately from this pinned revision.

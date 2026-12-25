@@ -83,11 +83,23 @@ func (record *RequestRecord) Responded(response *http.Response, attempt int) {
 	}
 	entry.ResponseAt, entry.Status = now, response.StatusCode
 	entry.RequestID, entry.TraceID = cpaResponseIdentity(response.Header)
+	if response.StatusCode == http.StatusSwitchingProtocols {
+		return
+	}
 	if response.Body == nil || response.Body == http.NoBody {
 		entry.FinishedAt = now
 		return
 	}
 	response.Body = &observedBody{ReadCloser: response.Body, record: record, index: index}
+}
+
+func (record *RequestRecord) UpstreamFinished(attempt int) {
+	record.mu.Lock()
+	defer record.mu.Unlock()
+	index := len(record.entry.Attempts) - 1
+	if index >= 0 && record.entry.Attempts[index].Number == attempt && record.entry.Attempts[index].FinishedAt.IsZero() {
+		record.entry.Attempts[index].FinishedAt = time.Now()
+	}
 }
 
 type observedBody struct {
@@ -366,7 +378,7 @@ func (record *RequestRecord) Wrap(w http.ResponseWriter) http.ResponseWriter {
 }
 
 func (w *observedWriter) WriteHeader(status int) {
-	if status >= 200 && !w.sent {
+	if (status >= 200 || status == http.StatusSwitchingProtocols) && !w.sent {
 		w.sent = true
 		w.record.Returned(status)
 	}

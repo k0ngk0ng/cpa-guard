@@ -29,6 +29,11 @@ test-e2e: prepare
 	go build -race -o bin/cpa-guard-test .
 	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -json ./e2e > artifacts/e2e.jsonl || { cat artifacts/e2e.jsonl; exit 1; }
 
+.PHONY: test-websocket
+test-websocket: prepare
+	go build -race -o bin/cpa-guard-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -run '^TestWebSocket' -json ./e2e > artifacts/websocket.jsonl || { cat artifacts/websocket.jsonl; exit 1; }
+
 MODEL_DIR ?= $(CURDIR)/models/astrlink-guard
 model: build
 	bin/cpa-guard -install-model "$(MODEL_DIR)"

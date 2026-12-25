@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/k0ngk0ng/cpa-guard/internal/mask"
 	"github.com/k0ngk0ng/cpa-guard/internal/session"
 )
@@ -378,11 +379,15 @@ func targetURL(base *url.URL, r *http.Request) *url.URL {
 
 type attemptResult struct {
 	response *http.Response
+	upgrade  *websocket.Conn
 	err      error
 	release  func()
 }
 
 func (p *Proxy) doAttempt(incoming *http.Request, body *spooledBody, attempt int, deadline time.Time) attemptResult {
+	if isWebSocketRequest(incoming) {
+		return p.doWebSocketAttempt(incoming, attempt, deadline)
+	}
 	ctx, cancel := context.WithCancel(incoming.Context())
 	released := false
 	var releaseMu sync.Mutex
@@ -904,7 +909,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var exchange *mask.Exchange
-	if selectedMask != nil {
+	var socketExchange *webSocketExchange
+	if isWebSocketRequest(r) {
+		socketExchange = &webSocketExchange{policy: policy, selected: selectedMask}
+	}
+	if selectedMask != nil && socketExchange == nil {
 		record.MaskStarted()
 		body, exchange = p.prepareMask(w, r, body, selectedMask)
 		record.MaskProcessed()
@@ -913,7 +922,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("Accept-Encoding", "identity")
 		}
 	}
-	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange)
+	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange, socketExchange)
 	if status >= 400 && (policy == nil || policy.unrestricted()) {
 		record.SetRequestedModel(r, inspectRequestModel(r, originalBody))
 	}
@@ -933,7 +942,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange) (int, int, string) {
+func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange, socketExchange *webSocketExchange) (int, int, string) {
 	if exchange != nil {
 		defer exchange.Complete()
 	}
@@ -977,6 +986,17 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 		}
 
 		response := result.response
+		if result.upgrade != nil {
+			status, copyErr := p.forwardWebSocket(w, incoming, response, result.upgrade, attempt, socketExchange)
+			result.release()
+			if incoming.Context().Err() != nil {
+				return status, attempt, "client_cancelled"
+			}
+			if copyErr != nil {
+				return status, attempt, "response_stream_error"
+			}
+			return status, attempt, "response"
+		}
 		if (p.cfg.ModelRules != nil || p.cfg.ModelACL != nil) && incoming.Method == http.MethodGet && incoming.URL.Path == "/v1/models" && (response.StatusCode >= 200 && response.StatusCode < 300 || response.StatusCode == http.StatusNotModified) {
 			policy, policyErr := p.cfg.authenticateACL(incoming)
 			if policyErr != nil || !policy.unrestricted() && filterModelList(response, policy, p.cfg.MaxBodyBytes) != nil {

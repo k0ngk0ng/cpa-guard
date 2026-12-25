@@ -16,6 +16,8 @@ For scheduled backups, set `sync_token` in `[sessions]` to enable the [read-only
 
 The proxy buffers each request body once, then can replay it on another attempt. It retries only when no upstream response has been sent to the client. By default the retryable statuses are `502`, `503`, and `504`; connection failures and response-header timeouts are also retryable. Once a successful streaming response starts, it is passed through and is never replayed.
 
+WebSocket connections are supported by default, including Codex's `GET /v1/responses` transport. A connection stays open across multiple `response.create` messages and server events. Model access rules inspect each message's `model`; masking follows the original key's configuration and restores streamed response placeholders, including placeholders split across events. Handshake failures use the existing retry policy. After `101 Switching Protocols`, the connection is never retried or replayed, and the retry time budget no longer limits its lifetime. WebSocket request timing covers the full connection. Per-turn session archives currently cover HTTP JSON and SSE requests.
+
 `MAX_ATTEMPTS` is the total number of attempts, including the first one. It is intentionally capped at 500. Retries use exponential backoff with jitter and honor a bounded `Retry-After`. `MAX_ELAPSED_MS` is a second safety budget; a client-side timeout or cancellation still wins and cannot be overridden by this proxy.
 
 Operational logs include the request path without its query string. They exclude request and response bodies and authorization headers. Session archives are stored separately. Metrics are disabled by default because `/metrics` would otherwise be reachable through a broad ingress path; enable them only behind an internal-only route.
@@ -116,9 +118,11 @@ Restricted keys support JSON `POST` requests to `/v1/chat/completions`,
 `/v1/messages/count_tokens`, `/v1/images/generations`, `/v1/audio/speech`, and
 `/v1/moderations`. Each requires `Content-Type: application/json` and an explicit
 nonempty string `model`. Invalid, missing, or ambiguous model fields receive
-`400`. Compressed bodies, query parameters, encoded paths, multipart requests,
-WebSocket connections, and other routes are denied for restricted keys.
+`400`. Compressed HTTP bodies, query parameters, encoded paths, multipart requests,
+and other HTTP routes are denied for restricted keys.
 Streaming JSON requests (`"stream": true`) retain normal proxy behavior.
+
+WebSocket upgrades remain available to restricted keys. Each data message must be a JSON object with an explicit lowercase `model`, checked before masking and forwarding. A forbidden model receives a WebSocket `error` event with status `403`; missing or ambiguous model fields receive status `400`. The rejected message never reaches the upstream, and the connection remains available for subsequent allowed messages. Handshake query parameters do not override the model in a message.
 
 With TOML configuration, `GET /v1/models` filters the upstream list, removing
 models the current key cannot use while retaining unlisted models. Invalid or

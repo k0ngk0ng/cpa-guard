@@ -175,6 +175,18 @@ func TestReloadDuringStream(t *testing.T) {
 			t.Error("expected masked request")
 			return
 		}
+		var request struct {
+			Stream bool `json:"stream"`
+		}
+		if err := json.Unmarshal([]byte(wire), &request); err != nil {
+			t.Error(err)
+			return
+		}
+		if !request.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"output_text":%q}`, token)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", token[:8])
 		w.(http.Flusher).Flush()

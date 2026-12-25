@@ -20,7 +20,7 @@ func TestGuardACLRejectionReasons(t *testing.T) {
 		want                                                    string
 	}{
 		{"method", "GET", "/v1/responses", "", key, "", "", 403, "POST /v1/responses"},
-		{"websocket", "GET", "/v1/responses", "", key, "Upgrade", "websocket", 403, "WebSocket"},
+		{"incomplete-upgrade", "GET", "/v1/responses", "", key, "Upgrade", "websocket", 403, "POST /v1/responses"},
 		{"encoded", "GET", "/v1/%72esponses", "", key, "", "", 403, "编码路径"},
 		{"query", "POST", "/v1/responses?x=secret-parameter", "{}", key, "", "", 403, "查询参数"},
 		{"models", "GET", "/v1/models?x=secret-parameter", "", key, "", "", 403, "client_version"},
@@ -67,7 +67,7 @@ func TestGuardACLRejectionReasons(t *testing.T) {
 				if !strings.Contains(feed.FocusHTML, "请求模型") || !strings.Contains(feed.FocusHTML, "<code>restricted</code>") || strings.Contains(string(b), "restricted") {
 					t.Error("missing denied model or model leaked to API client")
 				}
-			case "method", "websocket", "ambiguous", "missing-model", "bad-key":
+			case "method", "incomplete-upgrade", "ambiguous", "missing-model", "bad-key":
 				if !strings.Contains(feed.FocusHTML, "未获取") || strings.Contains(feed.FocusHTML, "<code>restricted</code>") {
 					t.Error("invented a model or missing unavailable state")
 				}
