@@ -118,7 +118,7 @@ func TestGuardRequestWindowEvictsOldest(t *testing.T) {
 		}
 	}
 	status, feed := guardFeed(t, f, fmt.Sprintf(`{"page":1000,"pageSize":1,"focus":%q}`, oldest), true)
-	if status != 200 || oldest == "" || second == "" || !feed.FocusExpired || feed.Total != 1000 || !strings.Contains(feed.RowsHTML, second) || strings.Contains(feed.RowsHTML, oldest) || !strings.Contains(feed.StatsHTML, "<dd>1001</dd>") {
+	if status != 200 || oldest == "" || second == "" || !feed.FocusExpired || feed.Total != 1000 || !strings.Contains(feed.RowsHTML, second) || strings.Contains(feed.RowsHTML, oldest) || !strings.Contains(feed.StatsHTML, "<dd>1,001</dd>") {
 		t.Fatal("request journal failed to roll over", status, feed.Total, feed.FocusExpired)
 	}
 }

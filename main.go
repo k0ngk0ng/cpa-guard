@@ -288,6 +288,7 @@ func (values configValues) boolValue(name string, fallback bool) bool {
 }
 
 type httpError struct {
+	Reset       *mask.QuotaReset
 	Status      int
 	Message     string
 	AdminReason string
@@ -622,18 +623,42 @@ func forwardResponse(w http.ResponseWriter, response *http.Response, attempts in
 	return status, err
 }
 
-func clientError(status int, message string) map[string]string {
+func clientError(status int, message string, reset *mask.QuotaReset) map[string]any {
+	if reset != nil {
+		at := reset.AvailableAt()
+		seconds := max(int64(1), int64((time.Until(at)+time.Second-1)/time.Second))
+		data := map[string]any{"type": "cpa_guard_error", "code": "credit_quota_exhausted", "reset_at": at, "retry_after": seconds}
+		var limits []string
+		if !reset.Weekly.IsZero() {
+			data["weekly_reset_at"] = reset.Weekly
+			limits = append(limits, "weekly")
+		}
+		if !reset.Monthly.IsZero() {
+			data["monthly_reset_at"] = reset.Monthly
+			limits = append(limits, "monthly")
+		}
+		data["message"] = "Credit quota exhausted (" + strings.Join(limits, " and ") + "). Retry at " + at.Format(time.RFC3339Nano) + "."
+		return data
+	}
 	if status == http.StatusTooManyRequests {
 		message = http.StatusText(status)
 	}
-	return map[string]string{"type": "cpa_guard_error", "message": message}
+	return map[string]any{"type": "cpa_guard_error", "message": message}
 }
 
 func sendJSONError(w http.ResponseWriter, status int, message string, attempts int) {
+	sendGuardError(w, status, message, attempts, nil)
+}
+
+func sendGuardError(w http.ResponseWriter, status int, message string, attempts int, reset *mask.QuotaReset) {
 	if status == 0 {
 		status = http.StatusServiceUnavailable
 	}
-	payload, _ := json.Marshal(map[string]any{"error": clientError(status, message)})
+	detail := clientError(status, message, reset)
+	if reset != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(detail["retry_after"]))
+	}
+	payload, _ := json.Marshal(map[string]any{"error": detail})
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
@@ -835,7 +860,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w = record.Wrap(w)
 	rejectKey := func(limit *mask.KeyLimit) {
 		record.SetRejectionReason(limit.AdminReason)
-		sendJSONError(w, limit.Status, limit.Message, 0)
+		sendGuardError(w, limit.Status, limit.Message, 0, limit.Reset)
 		p.metrics.recordStatus(limit.Status)
 		p.logRequest(requestID, r, limit.Status, 0, limit.Outcome, start)
 	}
@@ -923,6 +948,20 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var counter *mask.CreditMeter
+	if r.Method == http.MethodPost {
+		var denied *mask.KeyLimit
+		counter, denied = p.cfg.KeyControls.Meter(keyID)
+		if denied != nil {
+			rejectKey(denied)
+			return
+		}
+		if counter != nil {
+			model := requestCreditModel(r, body)
+			counter.SetModel(r, model)
+			record.SetRequestedModel(r, model)
+		}
+	}
 	originalBody := body
 	var capture *session.Capture
 	if p.archive != nil && credentialError == nil && body != nil {
@@ -943,10 +982,6 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		record.MaskStarted()
 		body, exchange = p.prepareMask(w, r, body, selectedMask)
 		record.MaskProcessed()
-	}
-	var counter *mask.TokenCounter
-	if socketExchange == nil && r.Method == http.MethodPost {
-		counter = p.cfg.KeyControls.Counter(keyID)
 	}
 	if counter != nil || exchange != nil {
 		r = r.Clone(r.Context())
@@ -975,7 +1010,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange, socketExchange *webSocketExchange, counter *mask.TokenCounter) (int, int, string) {
+func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange, socketExchange *webSocketExchange, counter *mask.CreditMeter) (int, int, string) {
 	if exchange != nil {
 		defer exchange.Complete()
 	}

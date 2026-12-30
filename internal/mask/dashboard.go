@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"fmt"
 	"html/template"
 	"time"
 	_ "time/tzdata"
@@ -9,6 +10,14 @@ import (
 const DefaultTimezone = "Asia/Shanghai"
 
 var defaultZone, _ = time.LoadLocation(DefaultTimezone)
+
+func groupedCount(number any) string {
+	digits := fmt.Sprint(number)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
 
 func newDashboardPage(zone *time.Location) *template.Template {
 	label := zone.String()
@@ -24,7 +33,7 @@ func newDashboardPage(zone *time.Location) *template.Template {
 		}
 	}
 	return template.Must(template.New("masking").Funcs(template.FuncMap{
-		"reason": auditEntry.description, "usageURL": usageURL, "seconds": seconds, "interval": interval,
+		"groupedCount": groupedCount, "reason": auditEntry.description, "usageURL": usageURL, "seconds": seconds, "interval": interval,
 		"clock": format("15:04:05.000"), "shortClock": format("01-02 15:04:05"), "stamp": format(time.RFC3339Nano),
 		"timezone": zone.String, "zoneLabel": func() string { return label },
 	}).Parse(dashboardLayout + dashboardRows + dashboardDetails))
@@ -140,14 +149,12 @@ dialog header{margin-bottom:16px}
 .eye{margin-left:5px;vertical-align:middle;display:inline-flex;padding:3px;color:var(--soft)}
 .eye svg{width:16px;height:16px}
 .original code{white-space:pre-wrap}
-#add-key{margin-left:auto}
 #add-key,.key-form button[type="submit"]{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
 .key-table td:nth-child(2){overflow-wrap:anywhere}
 .key-table tr:is([data-status="locked"],[data-status="exhausted"],[data-status="error"]) td:nth-child(3){color:var(--warn);font-weight:600}
 .key-table td:nth-child(n+4){font-variant-numeric:tabular-nums}
 .key-table td:nth-child(7){overflow-wrap:anywhere}
 .key-table progress{display:block;width:100%;height:5px;margin-top:4px;accent-color:var(--accent)}
-.key-table [data-status="exhausted"] progress{accent-color:var(--warn)}
 .key-actions{display:flex;gap:6px;justify-content:flex-end}
 .key-actions button{white-space:nowrap}
 .key-actions button[data-top-up]{color:var(--accent)}
@@ -165,7 +172,7 @@ dialog header{margin-bottom:16px}
 .key-form label{display:flex;flex-direction:column;gap:5px}
 .key-form input{min-width:0}
 .key-form button{align-self:end}
-#key-form label:first-of-type,#key-form button{grid-column:1/-1}
+#key-form>label:first-of-type,#key-form>button{grid-column:1/-1}
 @media(max-width:1090px){
 .request-table,.request-table tbody{display:block}
 .request-table thead,.correlation thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -235,12 +242,12 @@ dialog header{gap:6px}
 .matches th:nth-child(3){width:38%}
 .matches th:nth-child(4){width:12%}
 }
-` + sessionStyles + `</style></head>
+` + sessionStyles + planStyles + `</style></head>
 <body><main data-timezone="{{timezone}}" data-zone-label="{{zoneLabel}}" data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
 <header><div><h1>Guard <small id="guard-version">{{.Version}}</small></h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
-<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button><button type="button" id="add-key" hidden disabled>添加 Key</button></div>
+<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button><button type="button" id="manage-plans" hidden disabled>额度规则</button><button type="button" id="add-key" hidden disabled>添加 Key</button></div>
 <section id="requests-view">
 <form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}">
 <label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
@@ -252,32 +259,40 @@ dialog header{gap:6px}
 <th class="numeric" title="各次提交到读取结束的耗时之和，不含重试间隔">上游耗时</th>
 <th class="numeric" title="各次提交到收到响应头或中断的等待时间之和">等待响应头</th><th>处理结果</th><th>Key</th><th>upstream request_id</th><th></th></tr></thead>
 <tbody id="guard-rows">{{template "guard-rows" .}}</tbody></table></div>
-<div class="page-footer"><span id="feed-count">共 {{.Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</span><button type="button" id="previous-page" {{if eq .Page 1}}disabled{{end}}>上一页</button><button type="button" id="next-page" {{if eq .Page .Pages}}disabled{{end}}>下一页</button></div>
+<div class="page-footer"><span id="feed-count">共 {{groupedCount .Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</span><button type="button" id="previous-page" {{if eq .Page 1}}disabled{{end}}>上一页</button><button type="button" id="next-page" {{if eq .Page .Pages}}disabled{{end}}>下一页</button></div>
 </section>
 {{if .Recording}}` + sessionLayout + `{{end}}
 <section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
-<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th>本期 Token 已用 / 总额</th><th>剩余 Token</th><th></th></tr></thead>
+<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th>周额度 · Credit</th><th>月额度 · Credit</th><th></th></tr></thead>
 <tbody id="key-rows"></tbody></table></div>
 </section>
 <form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form>
 <dialog id="request-modal">
 <header><h2>请求详情</h2><button type="button" data-refresh-detail>刷新详情</button><button type="button" data-close="request-modal">关闭</button></header>
 <p id="detail-status" class="feed-status" role="status"></p><div id="request-details"></div></dialog>
+` + planLayout + `
 <dialog id="key-modal" aria-labelledby="key-title">
 <header><h2 id="key-title">编辑 Key</h2><button type="button" data-close="key-modal">关闭</button></header>
 <form id="key-form" class="key-form" method="post" action="/guard/keys" autocomplete="off"><input type="hidden" name="id">
 <label>Key<input name="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="粘贴完整的 API Key" required></label>
 <label>名称<input name="label" maxlength="64"></label>
 <label>状态<select name="status"><option value="enabled">启用</option><option value="locked">锁定（429）</option><option value="disabled">禁用（403）</option></select></label>
-<label>Token 月额度（0 为不限）<input name="tokenQuota" type="number" inputmode="numeric" min="0" max="9007199254740991" value="0" required></label>
-<label>每月起始日（{{zoneLabel}}）<input name="tokenResetDay" type="number" inputmode="numeric" min="1" max="31" value="1" required></label>
 <label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" value="0" required></label>
-<label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" value="0" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
+<label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" value="0" required></label>
+<div class="rule-picker"><label>额度规则<select name="planId"></select></label><button type="button" id="key-plan-editor">新建规则</button></div>
+<div class="credit-fields">
+<label>周额度<input name="weeklyTokenQuota" value="0" placeholder="1M" required></label>
+<label>月额度<input name="tokenQuota" value="0" placeholder="1B" required></label>
+<label>每月起始日<input name="tokenResetDay" type="number" min="1" max="31" value="1" required></label>
+</div>
+<small class="credit-note">单位为 Credit，0 为不限。支持 500K、1.5M、1B。每月按 {{zoneLabel}} 重置。</small>
+<button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
 <dialog id="top-up-modal" aria-labelledby="top-up-title">
-<header><h2 id="top-up-title">追加本期 Token</h2><button type="button" data-close="top-up-modal">关闭</button></header>
+<header><h2 id="top-up-title">追加本期 Credit</h2><button type="button" data-close="top-up-modal">关闭</button></header>
 <p id="top-up-key"></p><small id="top-up-current"></small>
 <form id="top-up-form" class="key-form" method="post" action="/guard/keys">
-<label>追加数量<input name="addTokens" type="number" inputmode="numeric" min="1" required></label>
+<label class="top-up-period">追加周期<select name="period"></select></label>
+<label>追加数量<input name="addTokens" placeholder="例如 1.5M" required></label>
 <button type="submit">确认追加</button><output id="top-up-balance"></output>
 </form><p class="feed-status" id="top-up-status" role="status"></p></dialog>
 <dialog id="delete-key-modal" aria-labelledby="delete-key-title" aria-describedby="delete-key-description">
@@ -288,7 +303,7 @@ dialog header{gap:6px}
 <button type="button" data-close="delete-key-modal" autofocus>取消</button><button type="submit">确认删除</button>
 </form><p class="feed-status" id="delete-key-status" role="status"></p></dialog>
 </main></body></html>
-{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`
+{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{groupedCount .Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{groupedCount .Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{groupedCount .Warned}}</dd></div></dl>{{end}}`
 
 const dashboardRows = `
 {{define "result"}}<span class="result" data-state="{{if not .Completed}}live{{else if or .Interrupted (ge .Status 400)}}error{{else}}done{{end}}">{{reason .}}</span>{{if .Masked}}<small class="marked">已脱敏</small>{{else if .Warned}}<small class="marked">仅提醒</small>{{end}}{{end}}
@@ -312,7 +327,7 @@ const dashboardRows = `
 {{if or .RequestedModel .RejectionReason (ge .Status 400)}}<span class="requested-model"><small>请求模型</small>{{if .RequestedModel}}<code>{{.RequestedModel}}</code>{{else}}<small>未获取</small>{{end}}</span>{{end}}</div>
 <p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}{{if .SessionID}} · <button type="button" data-session="{{.SessionID}}">查看会话</button>{{else if .SessionNote}} · Sessions · {{.SessionNote}}{{end}}</p>
 {{with .RejectionReason}}<div class="rejection"><strong>拒绝原因</strong>{{.}}</div>{{end}}
-{{if .TokensCharged}}<p>扣减 {{.TokensCharged}} Token</p>{{end}}
+{{if .TokensCharged}}<p>扣减 {{groupedCount .CreditsCharged}} Credit · {{groupedCount .TokensCharged}} Token</p>{{end}}
 {{if .UsageMissing}}<p>未获取 Token 用量，未扣减对应请求的额度。</p>{{end}}
 </div>
 {{template "timing" .}}
@@ -321,7 +336,7 @@ const dashboardRows = `
 <table class="matches"><thead><tr><th>类型</th><th>原值</th><th>实际替换值</th><th>次数</th></tr></thead><tbody>{{range .Matches}}<tr data-kind="{{.Kind}}"><td>{{.Kind}}<small>{{.Source}}</small></td>
 <td class="original" id="value-{{.RevealID}}"><code>{{if .Revealed}}{{.Full}}{{else}}{{.Original}}{{end}}</code><button class="eye" form="{{if .Revealed}}guard-controls{{else}}reveal-values{{end}}" type="submit" {{if not .Revealed}}name="reveal" value="{{.RevealID}}"{{end}} aria-label="{{if .Revealed}}隐藏完整原值{{else}}查看完整原值{{end}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{{if .Revealed}}<path d="m3 3 18 18"/>{{end}}</svg></button></td>
 <td class="replacement">{{if eq .Action "warn"}}未替换{{else}}<code>{{.Replacement}}</code>{{end}}</td>
-<td class="count">{{.Count}}</td></tr>{{end}}</tbody></table></div>{{end}}{{if .Omitted}}<p class="omitted">另有 {{.Omitted}} 次命中未展开。</p>{{end}}</section></template>
+<td class="count">{{groupedCount .Count}}</td></tr>{{end}}</tbody></table></div>{{end}}{{if .Omitted}}<p class="omitted">另有 {{groupedCount .Omitted}} 次命中未展开。</p>{{end}}</section></template>
 {{else}}<tr class="empty"><td colspan="11">{{if eq $.Filter "masked"}}尚无脱敏记录。{{else}}尚无匹配请求。{{end}}</td></tr>{{end}}{{end}}
 
 `

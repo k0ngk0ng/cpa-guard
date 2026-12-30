@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"math"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/k0ngk0ng/cpa-guard/internal/mask"
 )
@@ -21,6 +24,7 @@ type tokenUsage struct {
 
 type usageEnvelope struct {
 	ID    string      `json:"id"`
+	Model string      `json:"model"`
 	Usage *tokenUsage `json:"usage"`
 }
 
@@ -49,17 +53,25 @@ func (event usageEvent) counts() (input, output, total int64) {
 		if !validTokenCounts(m.Total, m.Prompt, m.Candidates, m.Thoughts) {
 			return 0, 0, 0
 		}
-		return m.Prompt, m.Candidates + m.Thoughts, m.Total
+		return m.Prompt, sumTokens(m.Candidates, m.Thoughts), m.Total
 	}
 	if usage == nil || !validTokenCounts(usage.Total, usage.Input, usage.Output, usage.Prompt, usage.Completion, usage.CacheRead, usage.CacheWrite) {
 		return 0, 0, 0
 	}
-	return max(usage.Input, usage.Prompt) + usage.CacheRead + usage.CacheWrite, max(usage.Output, usage.Completion), usage.Total
+	return sumTokens(max(usage.Input, usage.Prompt), usage.CacheRead, usage.CacheWrite), max(usage.Output, usage.Completion), usage.Total
+}
+
+func sumTokens(values ...int64) int64 {
+	var total int64
+	for _, n := range values {
+		total += min(n, math.MaxInt64-total)
+	}
+	return total
 }
 
 func validTokenCounts(values ...int64) bool {
 	for _, n := range values {
-		if n < 0 || n > 1<<53-1 {
+		if n < 0 {
 			return false
 		}
 	}
@@ -67,12 +79,19 @@ func validTokenCounts(values ...int64) bool {
 }
 
 type tokenMeter struct {
-	counter                *mask.TokenCounter
+	counter                *mask.CreditMeter
+	model                  string
 	record                 *mask.RequestRecord
 	input, output, charged int64
 }
 
 func (meter *tokenMeter) observe(event usageEvent) {
+	for _, model := range []string{event.Response.Model, event.Message.Model, event.Model} {
+		if model != "" {
+			meter.model = model
+			break
+		}
+	}
 	input, output, total := event.counts()
 	if input == 0 && output == 0 && total == 0 {
 		return
@@ -80,16 +99,16 @@ func (meter *tokenMeter) observe(event usageEvent) {
 	meter.input = max(meter.input, input)
 	meter.output = max(meter.output, output)
 	if total == 0 {
-		total = meter.input + meter.output
+		total = sumTokens(meter.input, meter.output)
 	}
 	if total > meter.charged {
-		meter.counter.Charge(total-meter.charged, meter.record)
+		meter.counter.Charge(total-meter.charged, meter.model, meter.record)
 		meter.charged = total
 	}
 }
 
 func (meter *tokenMeter) parse(data []byte) {
-	if !bytes.Contains(data, []byte("usage")) {
+	if !bytes.Contains(data, []byte("usage")) && !bytes.Contains(data, []byte(`"model"`)) {
 		return
 	}
 	data = bytes.TrimSpace(data)
@@ -121,6 +140,33 @@ func (meter *tokenMeter) parseGeminiStream(data []byte) {
 	if end, err := decoder.Token(); err == nil && end == json.Delim(']') && len(bytes.TrimSpace(data[decoder.InputOffset():])) == 0 {
 		meter.observe(last)
 	}
+}
+
+func requestCreditModel(r *http.Request, body *spooledBody) string {
+	if body == nil {
+		return ""
+	}
+	var wire io.Reader = bytes.NewReader(body.data)
+	if body.path != "" {
+		file, err := os.Open(body.path)
+		if err != nil {
+			return ""
+		}
+		defer file.Close()
+		wire = file
+	}
+	decoded, err := decodeResponse(wire, strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))))
+	if err != nil {
+		return ""
+	}
+	defer decoded.Close()
+	var source struct {
+		Model string `json:"model"`
+	}
+	if json.NewDecoder(io.LimitReader(decoded, completionReadLimit)).Decode(&source) != nil || len(source.Model) > 512 {
+		return ""
+	}
+	return source.Model
 }
 
 func includeStreamUsage(r *http.Request, body *spooledBody) *spooledBody {

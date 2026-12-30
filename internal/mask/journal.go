@@ -375,6 +375,7 @@ func (record *RequestRecord) LogFields() map[string]any {
 	}
 	if entry.TokensCharged > 0 {
 		fields["tokens_charged"] = entry.TokensCharged
+		fields["credits_charged"] = entry.CreditsCharged
 	}
 	if entry.UsageMissing {
 		fields["token_usage_missing"] = true

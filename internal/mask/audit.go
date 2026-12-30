@@ -36,6 +36,7 @@ type auditEntry struct {
 	Method, APIKey, RemoteIP, Outcome                            string
 	RejectionReason, RequestedModel                              string
 	TokensCharged                                                int64
+	CreditsCharged                                               creditAmount
 	UsageMissing                                                 bool
 	Masked, Warned                                               bool
 	AttemptCount                                                 int
@@ -297,7 +298,7 @@ func (e auditEntry) description() string {
 	case "key_locked":
 		return "Key 锁定"
 	case "key_quota_exhausted":
-		return "Token 额度耗尽"
+		return "Credit 额度耗尽"
 	case "key_usage_error":
 		return "用量保存失败"
 	case "upstream_rate_limited":

@@ -18,14 +18,19 @@ const genericLimitBody = `{"error":{"message":"Too Many Requests","type":"cpa_gu
 const genericLimitFrame = `{"error":{"message":"Too Many Requests","type":"cpa_guard_error"},"status":429,"type":"error"}`
 
 type keyItem struct {
-	ID, MaskedKey, Label   string
-	Enabled, Locked        bool
-	RPM, Concurrency       int
-	TokenQuota, TokensUsed int64
-	TokenTopUp, TokenLimit int64
-	TokenResetDay          int
-	NextResetAt            time.Time
-	TokensRemaining        *int64
+	ID, MaskedKey, Label                                 string
+	Enabled, Locked                                      bool
+	RPM, Concurrency                                     int
+	TokenQuota, TokensUsed                               int64
+	TokenTopUp, TokenLimit                               int64
+	TokenResetDay                                        int
+	NextResetAt                                          time.Time
+	WeeklyTokenQuota, WeeklyTokenLimit, WeeklyTokenTopUp int64
+	WeeklyTokensUsed                                     int64
+	WeeklyTokensRemaining                                *int64
+	WeeklyNextResetAt                                    time.Time
+	PlanID                                               string
+	TokensRemaining                                      *int64
 }
 
 func listedKeys(t *testing.T, f *fixture) ([]keyItem, string) {

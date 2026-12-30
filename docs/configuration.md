@@ -30,7 +30,7 @@ cp config.example.toml config.toml
 
 ## 时区
 
-请求列表、详情、Codex 会话和 Token 月额度重置共用 `guard.timezone`，默认为北京时间（UTC+8）。在已有的 `[guard]` 下设置 IANA 时区名称，保存后重启服务。旧环境变量为 `GUARD_TIMEZONE`。
+请求列表、详情、Codex 会话和 Credit 月额度重置共用 `guard.timezone`，默认为北京时间（UTC+8）。在已有的 `[guard]` 下设置 IANA 时区名称，保存后重启服务。旧环境变量为 `GUARD_TIMEZONE`。
 
 ```toml
 [guard]
@@ -143,6 +143,6 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 
 打开 `/guard/`，在登录页输入 `[mask] admin_key` 或 `admin_key_env` 指定的管理员密码。Mask 关闭时也可登录。原 `/admin/masking` 地址会跳转到新页面。管理接口已移除 HTTP Basic 认证，自动化客户端需要通过 `POST /guard/login` 提交表单字段 `password`，并在后续管理请求中携带返回的会话 Cookie。定时同步 Codex 会话可使用[只读同步 API](session-sync.md)，无需登录管理页。
 
-在 `/guard/` 的「Key 管理」中点击「添加 Key」，即可在首次请求前设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，Token 月额度、RPM 和并发均不限。锁定或[额度耗尽](masking.md#token-额度)后，Guard 对新请求返回通用的 `429`。管理员可以解锁或追加本期额度，无需重启。
+在 `/guard/` 的「Key 管理」中点击「添加 Key」，即可在首次请求前设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，周额度、月额度、RPM 和并发均不限。可通过[额度规则](masking.md#credit-额度)为多个 Key 设置相同的额度与模型倍率。每个 Key 单独计量。周额度从首次放行模型请求起每 168 小时重置，月额度在指定日零点重置。任一额度耗尽时，Guard 会返回含重置时间的 `429`。
 
-备份和恢复时，请同时保留配置目录下的 `state/keys.toml` 和 `state/keys.toml.usage.sqlite`。前者保存策略，后者保存用量和本期追加额度。自定义 `guard.key_state_file` 后，数据库路径为该文件路径加上 `.usage.sqlite`。每套状态文件供一个 Guard 实例使用。详见[备份与恢复](masking.md#备份与恢复)。
+备份和恢复时，请同时保留配置目录下的 `state/keys.toml` 和 `state/keys.toml.usage.sqlite`。前者保存策略，后者保存周周期起点、用量和当期追加额度。自定义 `guard.key_state_file` 后，数据库路径为该文件路径加上 `.usage.sqlite`。每套状态文件供一个 Guard 实例使用。详见[备份与恢复](masking.md#备份与恢复)。

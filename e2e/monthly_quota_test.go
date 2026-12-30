@@ -50,7 +50,7 @@ func TestTokenQuotaMonthlySettings(t *testing.T) {
 		if n := saveKey(t, f, item, csrf); n != 200 {
 			t.Fatal(n)
 		}
-		if n := postKeySettings(t, f, map[string]any{"id": item.ID, "enabled": true, "rpm": 0, "concurrency": 0, "tokenQuota": int64(1<<53 - 1)}, csrf); n != 400 {
+		if n := postKeySettings(t, f, map[string]any{"id": item.ID, "enabled": true, "rpm": 0, "concurrency": 0, "tokenQuota": int64(1<<63 - 1)}, csrf); n != 400 {
 			t.Fatal("monthly allowance plus top-up exceeds safe range", n)
 		}
 	})

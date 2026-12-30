@@ -10,11 +10,15 @@ Sign in at `/guard/` with the configured Mask administrator password, even when 
 
 The version next to **Guard** identifies the process serving the dashboard. Run `cpa-guard --version` to check a binary without loading its configuration. Release builds use the published tag. Local builds fall back to Go build metadata or `dev`. A `+dirty` suffix indicates local changes at build time.
 
-Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, token quota, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
+Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, credit plan, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
 
-Set **Token 月额度** to a monthly allowance per key. Zero means unlimited. Each key resets at midnight on **每月起始日** (1–31, default 1). Shorter months use their last day. **追加** adds tokens for the current period only. The dashboard and reset schedule share `[guard] timezone`, which defaults to `Asia/Shanghai`. Log timestamps remain in UTC.
+Open **额度规则** to save weekly and monthly Credit limits with model multipliers. Assign one rule to multiple keys to share the settings. Each key has its own usage and top-ups. The default rates are 1 Credit per Luna token, 20 per Sol token and 80 per Astra token. Other models cost 1 unless overridden. Enter a limit such as `160M` to preview how many tokens it buys for each model. The dashboard displays 160,000,000 Luna tokens, 8,000,000 Sol tokens and 2,000,000 Astra tokens for this example.
 
-Once the reported usage reaches the allowance, Guard rejects new requests and WebSocket turns with a generic `429`. In-flight requests can finish and exceed the allowance. Responses without usable upstream counts incur no deduction. Back up `state/keys.toml` and `state/keys.toml.usage.sqlite` together. [Counting rules and recovery](docs/masking.md#token-额度)
+Credit limits, top-ups, rates and counters use signed 64-bit integers. Amounts accept shortcuts such as `500K`, `1.5M` and `1B`. The dashboard groups counts with commas. The administration API returns Credit values above 9,007,199,254,740,991 as decimal strings to preserve all digits in JavaScript.
+
+Both enabled limits apply to each request. Zero disables the corresponding limit. The weekly window starts at the first admitted model request and repeats every 168 hours. The monthly window resets at midnight on the chosen day (1–31, default 1), using the last day of shorter months. Top-ups expire at the end of the selected window. Dashboard times and monthly resets use `[guard] timezone` (default `Asia/Shanghai`). Logs use UTC.
+
+Exhausting either limit blocks new requests and WebSocket turns. A local quota `429` includes `error.reset_at` and `error.retry_after`. HTTP also sets `Retry-After`. If both limits are exhausted, the later reset determines the earliest retry. In-flight requests can finish and exceed the allowance. Responses without usable upstream counts incur no deduction. Back up `state/keys.toml` and `state/keys.toml.usage.sqlite` together. [Counting rules and recovery](docs/masking.md#credit-额度)
 
 **编辑** changes a key's policy. **删除** removes its Guard policy and usage while retaining the request history. The upstream credential stays valid. Its next request uses the default rules and puts it back on the list.
 
@@ -227,7 +231,7 @@ The retry-key policy, attempt/elapsed budgets, and `Retry-After` handling
 (including `RETRY_AFTER_CAP_MS`) still apply. This switch controls HTTP 429 only;
 it does not classify rate-limit errors embedded in HTTP 200 SSE payloads.
 After retries, Guard replaces the upstream HTTP 429 response body and headers with
-the same generic error used for local limits. Clients receive `Too Many Requests`
+the generic error used for key locks, concurrency limits and RPM limits. Clients receive `Too Many Requests`
 without a reason or `Retry-After`. Administrators can check the request journal.
 
 ### Transient errors inside HTTP 200 streams

@@ -274,11 +274,12 @@ func TestTokenQuotaWebSocket(t *testing.T) {
 	checkQuota(t, f, 8, 8)
 	sendTurn()
 	_, data := readWebSocketFrame(t, reader)
-	if string(data) != genericLimitFrame {
-		t.Fatal("WebSocket quota rejection disclosed details", string(data))
+	if !bytes.Contains(data, []byte(`"status":429`)) {
+		t.Fatal("missing WebSocket quota status", string(data))
 	}
+	assertReset(t, data, time.Time{}, item.NextResetAt)
 	_, _, denied := openWebSocket(t, f, "/v1/responses", quotaKey, nil, nil)
-	if denied.StatusCode != 429 || f.requests.Load() != 1 || turns.Load() != 2 {
+	if denied.StatusCode != 429 || denied.Header.Get("Retry-After") == "" || f.requests.Load() != 1 || turns.Load() != 2 {
 		t.Fatal("WebSocket quota bypass", denied.StatusCode, turns.Load())
 	}
 	if n := postKeySettings(t, f, map[string]any{"id": item.ID, "addTokens": 4}, csrf); n != 200 {
@@ -331,9 +332,17 @@ func expectQuotaRejection(t *testing.T, f *fixture) {
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != 429 || string(body) != genericLimitBody || res.Header.Get("Retry-After") != "" || res.Header.Get("X-Cpa-Guard-Attempts") != "" || f.requests.Load() != before {
-		t.Fatalf("want permanent local 429, got %d %s (%v)", res.StatusCode, body, err)
+	if err != nil || res.StatusCode != 429 || res.Header.Get("Retry-After") == "" || res.Header.Get("X-Cpa-Guard-Attempts") != "" || f.requests.Load() != before {
+		t.Fatalf("want local 429 with reset, got %d %s (%v)", res.StatusCode, body, err)
 	}
+	items, _ := listedKeys(t, f)
+	for _, item := range items {
+		if item.MaskedKey == "sk-f****9381" && item.TokenQuota > 0 {
+			assertReset(t, body, time.Time{}, item.NextResetAt)
+			return
+		}
+	}
+	t.Fatal("missing monthly quota")
 }
 
 func TestTokenQuotaLifecycle(t *testing.T) {
@@ -355,10 +364,10 @@ func TestTokenQuotaLifecycle(t *testing.T) {
 	}
 	checkQuota(t, f, 12, 12)
 	_, feed := guardFeed(t, f, `{"pageSize":1}`, true)
-	check(t, feed.RowsHTML, "扣减 6 Token")
+	check(t, feed.RowsHTML, "扣减 6 Credit", "6 Token")
 	expectQuotaRejection(t, f)
 	_, feed = guardFeed(t, f, `{"pageSize":1}`, true)
-	check(t, feed.RowsHTML, "Token 额度耗尽", "HTTP 429", "未提交上游")
+	check(t, feed.RowsHTML, "Credit 额度耗尽", "HTTP 429", "未提交上游")
 	if n, _ := ask(t, f, "other", "sk-first-different-quota-9381"); n != 200 || f.requests.Load() != 3 {
 		t.Fatal("quota affected a different key with the same masked value", n)
 	}
@@ -366,7 +375,8 @@ func TestTokenQuotaLifecycle(t *testing.T) {
 	if raw, err := os.ReadFile(state); err != nil || bytes.Contains(raw, []byte(quotaKey)) || !bytes.Contains(raw, []byte("token_quota")) {
 		t.Fatal("quota policy persistence", err)
 	}
-	other := startGuardAt(t, func(http.ResponseWriter, *http.Request) { t.Error("exhausted key reached upstream after restart") }, false, "", "", "GUARD_KEY_STATE_FILE="+state)
+	other := startGuardAt(t, func(http.ResponseWriter, *http.Request) { t.Error("exhausted key reached upstream after restart") }, true, "", "", "GUARD_KEY_STATE_FILE="+state)
+	monitored(t, other)
 	expectQuotaRejection(t, other)
 	topUp := map[string]any{"id": item.ID, "addTokens": 3}
 	if n := postKeySettings(t, f, topUp, ""); n != 403 {
@@ -407,13 +417,13 @@ func TestTokenQuotaLifecycle(t *testing.T) {
 func TestTokenQuotaValidation(t *testing.T) {
 	f := startUnified(t, quotaAdmin, func(http.ResponseWriter, *http.Request) { t.Error("management reached upstream") })
 	item, csrf := allocateQuota(t, f, 5)
-	for _, value := range []any{-1, 0.5, "3", int64(1 << 53)} {
+	for _, value := range []any{-1, 0.5, "3.5", uint64(1 << 63)} {
 		if n := postKeySettings(t, f, map[string]any{"key": "invalid-quota", "tokenQuota": value}, csrf); n != 400 {
 			t.Fatal("invalid allocation accepted", value, n)
 		}
 	}
 	for _, edit := range []map[string]any{
-		{"id": item.ID, "addTokens": 0}, {"id": item.ID, "addTokens": -1}, {"id": item.ID, "addTokens": int64(1<<53 - 1)},
+		{"id": item.ID, "addTokens": 0}, {"id": item.ID, "addTokens": -1}, {"id": item.ID, "addTokens": int64(1<<63 - 1)},
 		{"id": item.ID, "addTokens": 1, "tokenQuota": 5}, {"key": "other", "addTokens": 5},
 		{"id": item.ID, "enabled": true, "rpm": 0, "concurrency": 0, "tokensUsed": 0},
 	} {

@@ -22,6 +22,7 @@ func TestTokenQuotaCalendar(t *testing.T) {
 		{"default", "", "2000-02-01T00:00:00+08:00", "2000-03-01T00:00:00+08:00", "2001-01-01T00:00:00+08:00", 1},
 		{"short months", "Asia/Shanghai", "2000-01-31T00:00:00+08:00", "2000-02-29T00:00:00+08:00", "2001-02-28T00:00:00+08:00", 31},
 		{"custom", "America/New_York", "2000-01-15T00:00:00-05:00", "2000-02-15T00:00:00-05:00", "2000-07-15T00:00:00-04:00", 15},
+		{"weekly", "Asia/Shanghai", "2000-01-08T12:32:01+08:00", "2000-01-15T12:32:01+08:00", "2000-02-04T00:00:00+08:00", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -73,9 +74,11 @@ func TestTokenQuotaCalendar(t *testing.T) {
 					return out
 				}
 				type key struct {
-					ID                                             string
-					TokenQuota, TokenTopUp, TokensUsed, TokenLimit int64
-					NextResetAt                                    time.Time
+					ID                                                   string
+					TokenQuota, TokenTopUp, TokensUsed, TokenLimit       int64
+					NextResetAt                                          time.Time
+					WeeklyNextResetAt                                    time.Time
+					WeeklyTokensUsed, WeeklyTokenTopUp, WeeklyTokenLimit int64
 				}
 				keys := func(edit string) key {
 					t.Helper()
@@ -105,6 +108,45 @@ func TestTokenQuotaCalendar(t *testing.T) {
 					time.Sleep(time.Until(at.Add(offset)))
 				}
 				invoke := func(status int) { t.Helper(); request("/v1/responses", "{}", nil, "", status) }
+				if tc.name == "weekly" {
+					item := keys(`{"key":"monthly-key","weeklyTokenQuota":5,"tokenQuota":10,"tokenResetDay":4}`)
+					if !item.WeeklyNextResetAt.IsZero() {
+						t.Fatal(item)
+					}
+					move(tc.first, -7*24*time.Hour)
+					invoke(200)
+					invoke(429)
+					item = keys(fmt.Sprintf(`{"id":%q,"period":"week","addTokens":5}`, item.ID))
+					if item.WeeklyNextResetAt.Format(time.RFC3339) != tc.first || item.WeeklyTokenLimit != 10 {
+						t.Fatal(item)
+					}
+					invoke(200)
+					move(tc.first, -time.Second)
+					p.cfg.KeyControls.Close()
+					p = open()
+					req := request("/v1/responses", "{}", nil, "", 429)
+					if req.Header().Get("Retry-After") != "1" || keys("").TokensUsed != 0 {
+						t.Fatal(req.Body.String())
+					}
+					move(tc.first, 0)
+					invoke(200)
+					item = keys("")
+					if item.WeeklyNextResetAt.Format(time.RFC3339) != tc.second || item.WeeklyTokenTopUp != 0 || item.WeeklyTokensUsed != 5 || item.TokensUsed != 5 {
+						t.Fatal(item)
+					}
+					move(tc.second, 0)
+					invoke(200)
+					invoke(429)
+					move("2000-01-30T20:00:00+08:00", 0)
+					item = keys("")
+					if item.WeeklyTokensUsed != 0 || item.TokensUsed != 10 || item.WeeklyNextResetAt.Format(time.RFC3339) != "2000-02-05T12:32:01+08:00" {
+						t.Fatal(item)
+					}
+					invoke(429)
+					move(tc.third, 0)
+					invoke(200)
+					return
+				}
 				item := keys(fmt.Sprintf("{\"key\":\"monthly-key\",\"tokenQuota\":5,\"tokenResetDay\":%d}", tc.day))
 				if item.NextResetAt.Format(time.RFC3339) != tc.first {
 					t.Fatal("next reset", item)

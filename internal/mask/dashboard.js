@@ -5,6 +5,8 @@
   const controls = document.querySelector("#guard-controls");
   const notice = document.querySelector("#feed-status");
   const count = document.querySelector("#feed-count");
+  const countFormatter = new Intl.NumberFormat("en-US");
+  const groupedCount = value => countFormatter.format(typeof value === "string" ? BigInt(value) : value);
   const modal = document.querySelector("#request-modal");
   const detail = document.querySelector("#request-details");
   const detailNotice = document.querySelector("#detail-status");
@@ -29,7 +31,7 @@
     main.setAttribute("aria-busy", String(state.busy));
     previous.disabled = state.page <= 1;
     next.disabled = state.page >= state.pages;
-    count.textContent = `共 ${state.total} 条 · 第 ${state.page} / ${state.pages} 页`;
+    count.textContent = `共 ${groupedCount(state.total)} 条 · 第 ${state.page} / ${state.pages} 页`;
     main.dataset.guardPaused = String(state.revealed);
     main.dataset.refresh = refreshInput.value;
     let paused = controls.querySelector(".paused");
@@ -147,9 +149,17 @@
     const status = keyState(item);
     if (status !== "enabled") return status;
     if (item.usageError) return "error";
-    return item.tokensRemaining === 0 ? "exhausted" : status;
+    return item.tokensRemaining === 0 || item.weeklyTokensRemaining === 0 ? "exhausted" : status;
   };
-  const tokenCount = value => value.toLocaleString("zh-CN");
+
+  const periodInfo = (item, period) => {
+    const weekly = period === "week";
+    const used = BigInt(weekly ? item.weeklyTokensUsed : item.tokensUsed);
+    const limit = BigInt(weekly ? item.weeklyTokenLimit : item.tokenLimit);
+    const topUp = BigInt(weekly ? item.weeklyTokenTopUp : item.tokenTopUp);
+    const next = weekly ? item.weeklyNextResetAt : item.nextResetAt;
+    return {used, limit, remaining: limit > used ? limit - used : 0n, topUp, next};
+  };
   const keyStatus = document.querySelector("#key-status");
   const keyEditStatus = document.querySelector("#key-edit-status");
   const keyItems = new Map();
@@ -159,27 +169,35 @@
       const response = await request("/guard/keys");
       if (!response.ok) throw new Error("无法读取 Key 设置");
       const data = await response.json(); keyToken = data.csrfToken;
+      plans.clear(); defaultRates = data.defaultRates;
+      for (const plan of data.plans) plans.set(plan.id, plan);
       const content = document.createDocumentFragment(); keyItems.clear();
       for (const item of data.items) {
         keyItems.set(item.id, item);
         const row = document.createElement("tr"); row.dataset.keyId = item.id;
         row.dataset.status = keyDisplayState(item);
-        const used = tokenCount(item.tokensUsed);
-        const quota = item.tokenQuota ? used + " / " + tokenCount(item.tokenLimit) : "不限";
-        const remaining = item.tokenQuota ? tokenCount(item.tokensRemaining) : "—";
-        for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active, quota, remaining]) {
+        const plan = plans.get(item.planId);
+        for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm ? groupedCount(item.rpm) : "不限", item.concurrency ? groupedCount(item.concurrency) : "不限", groupedCount(item.active)]) {
           const cell = row.insertCell(); cell.textContent = String(text);
           if (cell.cellIndex >= 3) cell.dataset.label = keyHeaders[cell.cellIndex].textContent;
         }
-        const actions = element("div", "", "key-actions");
-        if (item.tokenQuota) {
+        if (plan) row.cells[1].append(element("small", plan.name));
+        for (const period of ["week", "month"]) {
+          const {limit, used, remaining, topUp, next} = periodInfo(item, period);
+          const cell = row.insertCell();
+          cell.dataset.label = keyHeaders[cell.cellIndex].textContent;
+          if (!limit) {cell.textContent = "不限"; continue;}
+          if (!remaining) cell.className = "credit-warn";
           const progress = document.createElement("progress");
-          progress.max = item.tokenLimit; progress.value = item.tokensUsed;
-          progress.setAttribute("aria-label", "Token 已用比例"); row.cells[6].append(progress);
-          const reset = localTime(item.nextResetAt);
-          const expiry = element("small", (item.tokenTopUp ? "已追加 " + tokenCount(item.tokenTopUp) + " · " : "") + reset.slice(0, 10) + " 重置");
-          expiry.title = reset.slice(0, 19) + " " + main.dataset.zoneLabel;
-          row.cells[6].append(expiry);
+          progress.max = 10000; progress.value = used >= limit ? 10000 : Number(used * 10000n / limit);
+          progress.setAttribute("aria-label", period === "week" ? "周额度已用比例" : "月额度已用比例");
+          const expiry = element("small", next ? localTime(next).slice(5, 16) + " 重置" : "首次请求后起算");
+          if (next) expiry.title = localTime(next).slice(0, 19) + " " + main.dataset.zoneLabel;
+          cell.append(element("strong", groupedCount(used) + " / " + groupedCount(limit)), progress,
+            element("small", "剩余 " + groupedCount(remaining) + (topUp ? " · 追加 " + groupedCount(topUp) : "")), expiry);
+        }
+        const actions = element("div", "", "key-actions");
+        if (item.tokenQuota || item.weeklyTokenQuota) {
           const topUp = element("button", "追加");
           topUp.type = "button"; topUp.dataset.topUp = item.id; actions.append(topUp);
         }
@@ -194,7 +212,7 @@
         const cell = element("td", "暂无 Key");
         cell.colSpan = keyHeaders.length; row.append(cell); content.append(row);
       }
-      keyRows.replaceChildren(content); keyStatus.textContent = ""; addKey.disabled = false;
+      keyRows.replaceChildren(content); keyStatus.textContent = ""; addKey.disabled = false; managePlans.disabled = false;
     } catch (error) { keyStatus.textContent = error.message || "无法读取 Key 设置"; }
   }
 
@@ -310,7 +328,7 @@
         detailNotice.textContent = "该请求已离开实时列表，以下为会话归档。";
         const info = group.info;
         const panel = element("div", "", "meta");
-        panel.append(element("p", `Guard 请求 ${group.request_id}`), element("p", `HTTP ${info.http_status} · ${info.model} · ${info.attempts} 次尝试`));
+        panel.append(element("p", `Guard 请求 ${group.request_id}`), element("p", `HTTP ${info.http_status} · ${info.model} · ${groupedCount(info.attempts)} 次尝试`));
         for (const [name, value] of [["收到请求", info.received_at], ["开始脱敏", info.mask_started_at], ["脱敏完成", info.mask_finished_at], ["首次还原", info.restore_first_at], ["最后还原", info.restore_last_at], ["处理结束", info.completed_at]]) {
           if (value) panel.append(element("p", `${name}  ${value}`));
         }
@@ -339,17 +357,17 @@
       interval.append(stamp(info.mask_started_at), " – ", stamp(info.mask_finished_at), " " + main.dataset.zoneLabel + " · ", info.mask_duration_ms < 1 ? "<0.001 秒" : `${(info.mask_duration_ms / 1000).toFixed(3)} 秒`);
       audit.append(interval);
     }
-    if (info.warnings) audit.append(element("span", `提醒 ${Object.values(info.warnings).reduce((n, value) => n + value, 0)} 处`));
-    if (info.kinds) audit.append(element("span", Object.entries(info.kinds).map(([key, value]) => `${key} × ${value}`).join(" · ")));
+    if (info.warnings) audit.append(element("span", `提醒 ${groupedCount(Object.values(info.warnings).reduce((n, value) => n + value, 0))} 处`));
+    if (info.kinds) audit.append(element("span", Object.entries(info.kinds).map(([key, value]) => `${key} × ${groupedCount(value)}`).join(" · ")));
     if (info.masked_items?.length) audit.append(element("span", `命中 #${info.masked_items.join("、#")}`));
     if (info.restore_first_at) {
       const restore = element("span", "首次还原 ");
       restore.append(stamp(info.restore_first_at)); audit.append(restore);
     }
     if (info.previous_response_id) audit.append(element("span", `前序响应 ${info.previous_response_id}`));
-    if (info.prefix) audit.append(element("span", `已存历史输入 ${info.prefix} 项`));
+    if (info.prefix) audit.append(element("span", `已存历史输入 ${groupedCount(info.prefix)} 项`));
     if (info.missing_base) audit.append(element("span", "缺少前序响应"));
-    if (info.usage?.output_tokens) audit.append(element("span", `输出 ${info.usage.output_tokens} tokens`));
+    if (info.usage?.output_tokens) audit.append(element("span", `输出 ${groupedCount(info.usage.output_tokens)} tokens`));
     article.append(head, body, audit);
     return article;
   };
@@ -394,8 +412,8 @@
     const model = element("strong", info.model || "—", "model");
     model.title = info.model;
     const status = info.result !== "completed" ? (info.result === "incomplete" ? "未完成" : "失败") : ({masked:"已脱敏",warned:"提醒",bypassed:"透传"}[info.mask_status] || "完成");
-    const summary = element("span", `输入 +${info.input_count - info.prefix} · 输出 ${info.output_count}`, "counts");
-    summary.title = `新增输入 ${info.input_count - info.prefix} 项，输出 ${info.output_count} 项`;
+    const summary = element("span", `输入 +${groupedCount(info.input_count - info.prefix)} · 输出 ${groupedCount(info.output_count)}`, "counts");
+    summary.title = `新增输入 ${groupedCount(info.input_count - info.prefix)} 项，输出 ${groupedCount(info.output_count)} 项`;
     const time = stamp(info.received_at, true);
     time.replaceChildren(element("span", time.textContent.slice(0, 11), "day"), time.textContent.slice(11));
     inspect.append(time, turn, model, summary, element("span", actionName(info.request_kind), "type"), element("span", status, info.result !== "completed" ? "issue" : info.mask_status === "masked" ? "hit" : ""), element("span", "详情", "entry-action"));
@@ -440,7 +458,7 @@
         threads.get(info.thread_id).append(renderRow(group, focus));
       }
       sessionHistory.replaceChildren(content);
-      setPages("#session-detail-page", data, (n) => void loadSession(id, n), `${data.session.requests} 次请求 · ${data.session.items} 条消息`);
+      setPages("#session-detail-page", data, (n) => void loadSession(id, n), `${groupedCount(data.session.requests)} 次请求 · ${groupedCount(data.session.items)} 条消息`);
       if (focus) sessionHistory.querySelector(".focus")?.scrollIntoView({block: "center"});
     } catch (error) { if (generation === archive.generation) sessionError(error); }
   };
@@ -469,13 +487,13 @@
         row.className = "session-row";
         row.append(element("span", item.name, "session-name"), element("span", item.key, "key"));
         for (const [label, value] of [["请求", item.requests], ["消息", item.items], ["脱敏", item.masked]]) {
-          const cell = element("span", value); cell.dataset.label = label; row.append(cell);
+          const cell = element("span", groupedCount(value)); cell.dataset.label = label; row.append(cell);
         }
         row.append(stamp(item.updated, true)); content.append(row);
       }
       if (!data.items.length) content.append(element("p", "暂无 Codex 会话", "session-head"));
       document.querySelector("#session-rows").replaceChildren(content);
-      setPages("#session-index-page", data, loadSessions, `共 ${data.total} 个会话`);
+      setPages("#session-index-page", data, loadSessions, `共 ${groupedCount(data.total)} 个会话`);
       if (data.gaps) sessionStatus.textContent = `本次运行中有 ${data.gaps} 次归档异常，记录可能不完整`;
     } catch (error) { if (generation === archive.generation) sessionError(error); }
   };
@@ -488,6 +506,7 @@
     document.querySelector("#requests-view").hidden = name !== "requests";
     document.querySelector("#keys-view").hidden = name !== "keys";
     addKey.hidden = name !== "keys";
+    managePlans.hidden = name !== "keys";
     document.querySelectorAll("[data-view]").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.view === name)));
     if (name === "keys") void loadKeys();
     schedule();
@@ -558,17 +577,222 @@
     });
   }
 
+  const managePlans = document.querySelector("#manage-plans");
+  const planModal = document.querySelector("#plan-modal");
+  const planForm = document.querySelector("#plan-form");
+  const planList = document.querySelector("#plan-list");
+  const planStatus = document.querySelector("#plan-status");
+  const planRates = document.querySelector("#plan-rates");
+  const planSelect = keyForm.elements.namedItem("planId");
+  const editPlan = document.querySelector("#key-plan-editor");
+  const copyPlan = document.querySelector("#copy-plan");
+  const deletePlan = document.querySelector("#delete-plan");
+  const plans = new Map();
+  let defaultRates = {};
+  let activePlan = "";
+  let draftQuota;
+  const quotaFields = ["tokenQuota", "weeklyTokenQuota", "tokenResetDay"];
+  const maxCredit = 9223372036854775807n;
+  const parseAmount = value => {
+    if (value.length > 48) return null;
+    const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?([kmb]?)$/i.exec(value.trim());
+    if (!match) return null;
+    const scale = {k: 3, m: 6, b: 9}[match[3].toLowerCase()] || 0;
+    const fraction = (match[2] || "").replace(/0+$/, "");
+    if (fraction.length > scale || (match[2] && !scale)) return null;
+    const amount = BigInt(match[1].replaceAll(",", "") + fraction.padEnd(scale, "0"));
+    return amount <= maxCredit ? amount : null;
+  };
+  const amountFields = 'input[name="weeklyTokenQuota"],input[name="tokenQuota"],input[name="addTokens"],input[data-rate]';
+  for (const eventName of ["focusin", "focusout"]) {
+    document.addEventListener(eventName, event => {
+      const input = event.target;
+      if (!input.matches(amountFields)) return;
+      const amount = parseAmount(input.value);
+      if (amount !== null) input.value = eventName === "focusin" ? String(amount) : groupedCount(amount);
+    });
+  }
+  const checkedAmount = (input, minimum = 0n, maximum = maxCredit) => {
+    const amount = parseAmount(input.value);
+    if (amount === null || amount < minimum || amount > maximum) {
+      input.setCustomValidity("请输入 " + groupedCount(minimum) + " 至 " + groupedCount(maximum) + " 之间的整数");
+      input.reportValidity();
+      input.addEventListener("input", () => input.setCustomValidity(""), {once: true});
+      return null;
+    }
+    return String(amount);
+  };
+  const readQuota = form => {
+    const weeklyTokenQuota = checkedAmount(form.elements.weeklyTokenQuota);
+    if (weeklyTokenQuota === null) return null;
+    const tokenQuota = checkedAmount(form.elements.tokenQuota);
+    if (tokenQuota === null) return null;
+    return {weeklyTokenQuota, tokenQuota, tokenResetDay: form.elements.tokenResetDay.valueAsNumber};
+  };
+  const fillQuota = (form, source, disabled = false) => {
+    for (const name of quotaFields) {
+      const field = form.elements.namedItem(name);
+      field.disabled = disabled;
+      field.setCustomValidity("");
+      field.value = name === "tokenResetDay" ? String(source?.[name] ?? 1) : groupedCount(source?.[name] ?? 0);
+    }
+  };
+  const option = (text, value) => {
+    const item = element("option", text);
+    item.value = value;
+    return item;
+  };
+  const choosePlan = id => {
+    planSelect.replaceChildren(option("自定义", ""));
+    for (const plan of plans.values()) planSelect.append(option(plan.name, plan.id));
+    const selected = plans.get(id);
+    planSelect.value = selected?.id ?? "";
+    fillQuota(keyForm, selected || draftQuota, Boolean(selected));
+    editPlan.textContent = selected ? "编辑规则" : "新建规则";
+  };
+  planSelect.addEventListener("change", () => {
+    if (!keyForm.elements.tokenQuota.disabled) draftQuota = readQuota(keyForm) || draftQuota;
+    choosePlan(planSelect.value);
+  });
+  const previewCapacity = () => {
+    const week = parseAmount(planForm.elements.weeklyTokenQuota.value);
+    const month = parseAmount(planForm.elements.tokenQuota.value);
+    const limit = week === null || month === null ? null : week && month ? (week < month ? week : month) : week || month;
+    document.querySelector("#plan-preview").textContent = limit ? "按 " + groupedCount(limit) + " Credit 计算" : "";
+    for (const row of planRates.children) {
+      const rate = parseAmount(row.querySelector("[data-rate]").value);
+      const output = row.querySelector("output");
+      const capacity = rate && limit ? limit / rate : null;
+      output.value = capacity === null ? (limit === 0n && rate ? "不限" : "—") : groupedCount(capacity);
+      output.title = capacity === null ? "" : groupedCount(capacity) + " Token";
+    }
+  };
+  planForm.addEventListener("input", previewCapacity);
+  const rateRow = (model, rate, preset = false) => {
+    const row = element("div", "", "rate-row");
+    row.dataset.rateRow = "";
+    const input = element("input");
+    input.dataset.model = "";
+    input.value = model;
+    input.placeholder = "模型 ID";
+    input.required = true; input.maxLength = 512;
+    input.readOnly = preset;
+    input.setAttribute("aria-label", "模型名称");
+    if (preset) input.value = model === "*" ? "其他模型" : model[0].toUpperCase() + model.slice(1);
+    if (preset) input.dataset.preset = model;
+    const factor = element("input");
+    factor.inputMode = "numeric"; factor.required = true; factor.pattern = "[0-9,]+";
+    factor.dataset.rate = ""; factor.value = groupedCount(rate);
+    factor.setAttribute("aria-label", (model || "新模型") + " 每 Token 消耗的 Credit");
+    const cost = element("output");
+    row.append(input, factor, cost);
+    if (!preset) {
+      const remove = element("button", "×");
+      remove.type = "button"; remove.setAttribute("aria-label", "移除模型");
+      remove.addEventListener("click", () => row.remove());
+      row.append(remove);
+    }
+    planRates.append(row);
+    if (!preset) previewCapacity();
+    return input;
+  };
+  const planKeys = id => [...keyItems.values()].filter(item => item.planId === id).length;
+  const renderPlanList = () => {
+    planList.replaceChildren();
+    for (const plan of plans.values()) {
+      const button = element("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(plan.id === activePlan));
+      button.append(element("strong", plan.name), element("small", groupedCount(planKeys(plan.id)) + " 个 Key"));
+      button.addEventListener("click", () => openPlan(plan.id));
+      planList.append(button);
+    }
+  };
+  const openPlan = (id, copy = false) => {
+    const plan = plans.get(id);
+    activePlan = copy ? "" : plan?.id || "";
+    renderPlanList();
+    planForm.reset();
+    planForm.elements.namedItem("name").value = (plan?.name || "") + (copy ? " 副本" : "");
+    fillQuota(planForm, plan || (keyModal.open ? draftQuota : null));
+    const count = activePlan ? planKeys(activePlan) : 0;
+    document.querySelector("#plan-bound").textContent = count ? "修改将应用到 " + groupedCount(count) + " 个 Key" : "";
+    deletePlan.textContent = "删除";
+    deletePlan.hidden = !activePlan || count > 0;
+    copyPlan.hidden = !activePlan;
+    planRates.replaceChildren();
+    const fixed = {luna: defaultRates.luna, sol: defaultRates.sol, astra: defaultRates.astra, "*": 1};
+    for (const [model, rate] of Object.entries(fixed)) rateRow(model, plan?.rates?.[model] ?? rate, true);
+    for (const [model, rate] of Object.entries(plan?.rates || {})) {
+      if (!Object.hasOwn(fixed, model)) rateRow(model, rate);
+    }
+    previewCapacity();
+    planStatus.textContent = "";
+    if (!planModal.open) planModal.showModal();
+    planModal.scrollTop = 0;
+  };
+  managePlans.addEventListener("click", () => openPlan(plans.keys().next().value));
+  editPlan.addEventListener("click", () => {
+    if (!planSelect.value) {
+      const current = readQuota(keyForm);
+      if (!current) return;
+      draftQuota = current;
+    }
+    openPlan(planSelect.value);
+  });
+  document.querySelector("#add-rate").addEventListener("click", () => rateRow("", 1).focus());
+  document.querySelector("#new-plan").addEventListener("click", () => openPlan(""));
+  copyPlan.addEventListener("click", () => openPlan(activePlan, true));
+  const storePlan = async data => {
+    const submit = planForm.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(data)});
+      if (!response.ok) throw new Error(await response.text());
+      const saved = await response.json();
+      await loadKeys();
+      if (keyModal.open) choosePlan(data.deletePlan ? "" : saved.id);
+      planModal.close();
+    } catch (error) { planStatus.textContent = error.message || "规则保存失败"; }
+    finally { submit.disabled = false; }
+  };
+  deletePlan.addEventListener("click", () => {
+    if (deletePlan.textContent !== "确认删除") {
+      deletePlan.textContent = "确认删除";
+      return;
+    }
+    void storePlan({deletePlan: activePlan});
+  });
+  planForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const limits = readQuota(planForm);
+    if (!limits) return;
+    const rates = Object.create(null);
+    for (const row of planRates.children) {
+      const input = row.querySelector("[data-model]");
+      const name = input.dataset.preset || input.value.trim().toLowerCase();
+      if (!name || Object.hasOwn(rates, name)) {
+        planStatus.textContent = "模型名称不能为空或重复。"; input.focus(); return;
+      }
+      const rate = checkedAmount(row.querySelector("[data-rate]"), 1n);
+      if (rate === null) return;
+      rates[name] = rate;
+    }
+    void storePlan({plan: {id: activePlan, name: planForm.elements.namedItem("name").value.trim(), rates, ...limits}});
+  });
+
   const openKeyForm = (item) => {
     keyForm.reset();
-    keyForm.dataset.quota = String(item?.tokenQuota ?? 0);
-    keyForm.dataset.resetDay = String(item?.tokenResetDay ?? 1);
+    draftQuota = item;
+    choosePlan(item?.planId);
     document.querySelector("#key-title").textContent = item ? "编辑 Key" : "添加 Key";
     keyForm.elements.namedItem("id").value = item?.id ?? "";
     keyInput.type = item ? "text" : "password";
     keyInput.readOnly = Boolean(item);
     keyInput.value = item?.maskedKey ?? "";
     if (item) {
-      for (const name of ["label", "rpm", "concurrency", "tokenQuota", "tokenResetDay"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+      for (const name of ["label", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
       statusInput.value = keyState(item);
     }
     keyEditStatus.textContent = ""; keyModal.showModal();
@@ -581,21 +805,30 @@
   const topUpStatus = document.querySelector("#top-up-status");
   const topUpAmount = topUpForm.elements.namedItem("addTokens");
   const topUpBalance = document.querySelector("#top-up-balance");
+  const periodSelect = topUpForm.elements.namedItem("period");
+  const showTopUp = () => {
+    const item = keyItems.get(topUpForm.dataset.keyId);
+    if (!item) return;
+    const {limit, used, next} = periodInfo(item, periodSelect.value);
+    document.querySelector("#top-up-current").textContent = "已用 " + groupedCount(used) + " / " + groupedCount(limit) + " Credit · " + (next ? localTime(next).slice(0, 16) + " 到期（" + main.dataset.zoneLabel + "）" : "首次模型请求后 7 天到期");
+    const value = parseAmount(topUpAmount.value);
+    const available = limit + (value ?? 0n);
+    topUpBalance.value = value && available <= maxCredit ? "追加后剩余 " + groupedCount(available > used ? available - used : 0n) + " Credit" : "";
+    topUpAmount.setCustomValidity("");
+  };
   const openTopUp = item => {
     topUpForm.reset();
     topUpForm.dataset.keyId = item.id;
     document.querySelector("#top-up-key").textContent = [item.label, item.maskedKey].filter(Boolean).join(" · ");
-    document.querySelector("#top-up-current").textContent = "已用 " + tokenCount(item.tokensUsed) + " / " + tokenCount(item.tokenLimit) + " Token · " + localTime(item.nextResetAt).slice(0, 16) + " 到期（" + main.dataset.zoneLabel + "）";
-    topUpAmount.max = String(Number.MAX_SAFE_INTEGER - item.tokenLimit);
-    topUpBalance.value = ""; topUpStatus.textContent = "";
+    periodSelect.replaceChildren();
+    if (item.weeklyTokenQuota) periodSelect.append(option("本周", "week"));
+    if (item.tokenQuota) periodSelect.append(option("本月", "month"));
+    if (item.tokensRemaining === 0 && item.weeklyTokensRemaining !== 0) periodSelect.value = "month";
+    topUpStatus.textContent = ""; showTopUp();
     topUpModal.showModal(); topUpAmount.focus();
   };
-  topUpAmount.addEventListener("input", () => {
-    const item = keyItems.get(topUpForm.dataset.keyId);
-    if (!item || !topUpAmount.validity.valid) { topUpBalance.value = ""; return; }
-    const remaining = item.tokenLimit + topUpAmount.valueAsNumber - item.tokensUsed;
-    topUpBalance.value = "追加后剩余 " + tokenCount(Math.max(0, remaining)) + " Token";
-  });
+  topUpAmount.addEventListener("input", showTopUp);
+  periodSelect.addEventListener("change", showTopUp);
   const deleteForm = document.querySelector("#delete-key-form");
   const deleteStatus = document.querySelector("#delete-key-status");
   keyRows.addEventListener("click", (event) => {
@@ -629,13 +862,22 @@
     const settings = {label: input.label, enabled: input.status !== "disabled", locked: input.status === "locked", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
     if (input.id) settings.id = input.id;
     else settings.key = input.key.trim();
-    if (!input.id || input.tokenQuota !== keyForm.dataset.quota) settings.tokenQuota = Number(input.tokenQuota);
-    if (!input.id || input.tokenResetDay !== keyForm.dataset.resetDay) settings.tokenResetDay = Number(input.tokenResetDay);
+    settings.planId = input.planId;
+    if (!input.planId) {
+      const limits = readQuota(keyForm);
+      if (!limits) return;
+      Object.assign(settings, limits);
+    }
     void saveKey(keyForm, keyEditStatus, settings);
   });
   topUpForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    void saveKey(topUpForm, topUpStatus, {id: topUpForm.dataset.keyId, addTokens: topUpAmount.valueAsNumber});
+    const id = topUpForm.dataset.keyId;
+    const period = periodSelect.value;
+    const item = keyItems.get(id);
+    if (!item) { topUpStatus.textContent = "Key 已变更，请刷新列表。"; return; }
+    const amount = checkedAmount(topUpAmount, 1n, maxCredit - periodInfo(item, period).limit);
+    if (amount !== null) void saveKey(topUpForm, topUpStatus, {id, addTokens: amount, period});
   });
   deleteForm.addEventListener("submit", (event) => {
     event.preventDefault();

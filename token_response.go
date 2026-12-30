@@ -20,7 +20,7 @@ type usageBody struct {
 	buffer                      []byte
 }
 
-func trackTokenUsage(r *http.Request, res *http.Response, counter *mask.TokenCounter) {
+func trackTokenUsage(r *http.Request, res *http.Response, counter *mask.CreditMeter) {
 	if counter == nil || r.Method != http.MethodPost || res.StatusCode < 200 || res.StatusCode >= 300 {
 		return
 	}
@@ -124,7 +124,7 @@ func (b *usageBody) events(data []byte) {
 }
 
 func (b *usageBody) parseEvent() {
-	if !bytes.Contains(b.buffer, []byte("usage")) {
+	if !bytes.Contains(b.buffer, []byte("usage")) && !bytes.Contains(b.buffer, []byte(`"model"`)) {
 		return
 	}
 	var data []byte
