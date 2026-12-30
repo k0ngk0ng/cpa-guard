@@ -294,6 +294,51 @@ func TestWebSocketCompressionAndMaskSelection(t *testing.T) {
 	}
 }
 
+func TestWebSocketKeyLock(t *testing.T) {
+	const key = "websocket-lock-key"
+	seen := make(chan string, 2)
+	f := startGuardAt(t, func(w http.ResponseWriter, r *http.Request) { webSocketEcho(t, w, r, seen) }, true, "", "", "MAX_INFLIGHT=1")
+	monitored(t, f)
+	conn, reader, res := openWebSocket(t, f, "/v1/responses", key, nil, nil)
+	requireWebSocketUpgrade(t, res, 1)
+	readWebSocketFrame(t, reader)
+	items, token := listedKeys(t, f)
+	if len(items) != 1 {
+		t.Fatal("missing active key", items)
+	}
+	item := items[0]
+	item.Locked = true
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal("lock failed", n)
+	}
+	_, _, denied := openWebSocket(t, f, "/v1/responses", key, nil, nil)
+	denied.Body.Close()
+	if denied.StatusCode != 429 || f.requests.Load() != 1 {
+		t.Fatal("locked handshake must take priority over capacity", denied.StatusCode)
+	}
+	message := []byte(`{"type":"response.create","model":"alias","input":"hello"}`)
+	for _, opcode := range []byte{1, 2} {
+		if _, err := conn.Write(webSocketFrame(opcode, true, message)); err != nil {
+			t.Fatal(err)
+		}
+		_, out := readWebSocketFrame(t, reader)
+		if !bytes.Contains(out, []byte(`"status":429`)) || len(seen) != 0 {
+			t.Fatal("existing connection bypassed key lock", string(out))
+		}
+	}
+	item.Locked = false
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal("unlock failed", n)
+	}
+	if _, err := conn.Write(webSocketFrame(1, true, message)); err != nil {
+		t.Fatal(err)
+	}
+	_, out := readWebSocketFrame(t, reader)
+	if !bytes.Contains(out, []byte("hello")) || len(seen) != 1 {
+		t.Fatal("existing connection stayed locked", string(out))
+	}
+}
+
 func TestWebSocketModelACLChecksMessages(t *testing.T) {
 	seen := make(chan string, 8)
 	f := startGuard(t, func(w http.ResponseWriter, r *http.Request) { webSocketEcho(t, w, r, seen) }, true, "[models.denied]\nallow_keys=[]\n")

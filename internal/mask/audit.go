@@ -288,6 +288,8 @@ func (e auditEntry) description() string {
 		return "凭据冲突"
 	case "key_disabled":
 		return "Key 禁用"
+	case "key_locked":
+		return "Key 锁定"
 	case "key_rate_limited":
 		return "RPM 限速"
 	case "key_concurrency_limited":

@@ -115,6 +115,7 @@ dialog header{margin-bottom:16px}
 .eye svg{width:16px;height:16px}
 .original code{white-space:pre-wrap}
 .key-table{min-width:760px}
+.key-table tr[data-status="locked"] td:nth-child(3){color:var(--warn);font-weight:600}
 #key-modal{width:min(640px,calc(100vw - 24px))}
 .key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .key-form label{display:flex;flex-direction:column;gap:5px}
@@ -196,7 +197,7 @@ dialog header{gap:6px}
 </section>
 {{if .Recording}}` + sessionLayout + `{{end}}
 <section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
-<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>启用</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead>
+<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead>
 <tbody id="key-rows"></tbody></table></div>
 </section>
 <form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form>
@@ -208,7 +209,7 @@ dialog header{gap:6px}
 <form id="key-form" class="key-form"><input type="hidden" name="id">
 <label>Key<input name="maskedKey" readonly></label>
 <label>名称<input name="label" maxlength="64"></label>
-<label>启用<select name="enabled"><option value="true">启用</option><option value="false">禁用</option></select></label>
+<label>状态<select name="status"><option value="enabled">启用</option><option value="locked">锁定（429）</option><option value="disabled">禁用（403）</option></select></label>
 <label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" required></label>
 <label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
 </main></body></html>

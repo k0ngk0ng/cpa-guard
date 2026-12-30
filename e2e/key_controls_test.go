@@ -16,7 +16,7 @@ import (
 
 type keyItem struct {
 	ID, MaskedKey, Label string
-	Enabled              bool
+	Enabled, Locked      bool
 	RPM, Concurrency     int
 }
 
@@ -41,7 +41,12 @@ func listedKeys(t *testing.T, f *fixture) ([]keyItem, string) {
 
 func saveKey(t *testing.T, f *fixture, item keyItem, token string) int {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"id": item.ID, "enabled": item.Enabled, "rpm": item.RPM, "concurrency": item.Concurrency, "label": item.Label})
+	return postKeySettings(t, f, map[string]any{"id": item.ID, "enabled": item.Enabled, "locked": item.Locked, "rpm": item.RPM, "concurrency": item.Concurrency, "label": item.Label}, token)
+}
+
+func postKeySettings(t *testing.T, f *fixture, settings map[string]any, token string) int {
+	t.Helper()
+	body, _ := json.Marshal(settings)
 	req, _ := http.NewRequest("POST", f.url+"/guard/keys", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Guard-CSRF", token)
@@ -53,6 +58,73 @@ func saveKey(t *testing.T, f *fixture, item keyItem, token string) int {
 	io.Copy(io.Discard, res.Body)
 	res.Body.Close()
 	return res.StatusCode
+}
+
+func TestGuardKeyLockUntilExplicitUnlock(t *testing.T) {
+	const key = "lock-control-key-94531"
+	f := startGuardAt(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }, true, "[models.denied]\nallow_keys=[]\n", "", "RETRY_429_ENABLED=true")
+	monitored(t, f)
+	if n, _ := ask(t, f, "before lock", key); n != 200 {
+		t.Fatal(n)
+	}
+	items, token := listedKeys(t, f)
+	if len(items) != 1 || items[0].Locked {
+		t.Fatal("unexpected initial key status", items)
+	}
+	item := items[0]
+	item.Locked, item.RPM, item.Concurrency = true, 1, 1
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal("lock failed", n)
+	}
+	if n := postKeySettings(t, f, map[string]any{"id": item.ID, "enabled": true, "rpm": 1, "concurrency": 1, "label": "legacy edit"}, token); n != 200 {
+		t.Fatal("old dashboard could not edit the key", n)
+	}
+	items, _ = listedKeys(t, f)
+	if !items[0].Locked || items[0].Label != "legacy edit" {
+		t.Fatal("omitting locked changed the lock", items)
+	}
+	for _, tc := range []struct{ method, path, header, value, body string }{
+		{"POST", "/v1/responses", "Authorization", "Bearer " + key, `{"model":"alias","stream":true}`},
+		{"POST", "/v1/messages", "X-Api-Key", key, `{"model":"denied"}`},
+		{"GET", "/v1/models", "X-Goog-Api-Key", key, ""},
+		{"POST", "/v1/responses", "Authorization", "Bearer " + key, "invalid"},
+	} {
+		req, err := http.NewRequest(tc.method, f.url+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(tc.header, tc.value)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 429 || res.Header.Get("Retry-After") != "" || res.Header.Get("X-Cpa-Guard-Attempts") != "" || !strings.Contains(string(body), "locked") || strings.Contains(string(body), key) {
+			t.Fatal("expected a permanent local 429", tc.path, res.StatusCode, string(body), err)
+		}
+	}
+	_, feed := guardFeed(t, f, `{"pageSize":1}`, true)
+	check(t, feed.RowsHTML, "Key 锁定", "HTTP 429", "未提交上游")
+	if n, _ := ask(t, f, "another key", "lock-different-key-94531"); n != 200 || f.requests.Load() != 2 {
+		t.Fatal("lock leaked across keys or reached upstream", n, f.requests.Load())
+	}
+	state := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml")
+	other := startGuardAt(t, func(w http.ResponseWriter, r *http.Request) { t.Error("locked key reached upstream after restart") }, false, "", "", "GUARD_KEY_STATE_FILE="+state)
+	if n, _ := ask(t, other, "after restart", key); n != 429 || other.requests.Load() != 0 {
+		t.Fatal("restart forgot key lock", n)
+	}
+	item.Locked = false
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal("unlock failed", n)
+	}
+	if n, _ := ask(t, f, "after unlock", key); n != 200 {
+		t.Fatal("lock consumed quota or did not lift", n)
+	}
+	if n, body := ask(t, f, "over quota", key); n != 429 || !strings.Contains(body, "RPM") || f.requests.Load() != 3 {
+		t.Fatal("unlock lost the RPM policy", n, body)
+	}
 }
 
 func TestGuardKeyControlsDisableEnableAndRPM(t *testing.T) {

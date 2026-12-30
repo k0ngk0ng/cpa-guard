@@ -108,6 +108,7 @@ func (p *Proxy) doWebSocketAttempt(incoming *http.Request, attempt int, deadline
 }
 
 type webSocketExchange struct {
+	keyID    string
 	policy   *modelPolicy
 	selected *mask.Request
 	mu       sync.RWMutex
@@ -120,6 +121,9 @@ type webSocketResult struct {
 }
 
 func (exchange *webSocketExchange) prepare(p *Proxy, incoming *http.Request, header http.Header, data []byte) ([]byte, *httpError) {
+	if limit := p.cfg.KeyControls.CheckLock(exchange.keyID); limit != nil {
+		return nil, &httpError{Status: limit.Status, Message: limit.Message}
+	}
 	request := incoming.Clone(incoming.Context())
 	request.Method = http.MethodPost
 	request.URL.RawQuery = ""

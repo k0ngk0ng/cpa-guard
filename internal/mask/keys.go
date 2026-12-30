@@ -26,6 +26,7 @@ type KeyRule struct {
 	MaskedKey   string `json:"maskedKey" toml:"masked_key"`
 	Label       string `json:"label" toml:"label"`
 	Enabled     bool   `json:"enabled" toml:"enabled"`
+	Locked      bool   `json:"locked" toml:"locked,omitempty"`
 	RPM         int    `json:"rpm" toml:"rpm"`
 	Concurrency int    `json:"concurrency" toml:"concurrency"`
 }
@@ -48,10 +49,10 @@ type KeyControls struct {
 	states map[string]*keyRuntime
 }
 
-type keyLimit struct {
-	Status           int
-	Message, Outcome string
-	RetryAfter       int
+type KeyLimit struct {
+	Status                        int
+	Message, Outcome, AdminReason string
+	RetryAfter                    int
 }
 type keyView struct {
 	ID string `json:"id"`
@@ -101,7 +102,23 @@ func validKeyRule(id string, rule KeyRule) bool {
 	return err == nil && len(decoded) == 32 && id == strings.ToLower(id) && rule.RPM >= 0 && rule.RPM <= 1000000 && rule.Concurrency >= 0 && rule.Concurrency <= 100000 && utf8.RuneCountInString(rule.Label) <= 64 && len(rule.Label) <= 256 && !strings.ContainsAny(rule.Label, "\r\n\x00")
 }
 
-func (control *KeyControls) Acquire(key string) (func(), *keyLimit) {
+func (rule KeyRule) lockLimit() *KeyLimit {
+	if !rule.Locked {
+		return nil
+	}
+	return &KeyLimit{Status: http.StatusTooManyRequests, Message: "API key locked by guard", Outcome: "key_locked", AdminReason: "此 Key 已锁定，请在「Key 管理」中将状态改为「启用」。"}
+}
+
+func (control *KeyControls) CheckLock(id string) *KeyLimit {
+	if id == "" {
+		return nil
+	}
+	control.mu.Lock()
+	defer control.mu.Unlock()
+	return control.rules[id].lockLimit()
+}
+
+func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 	if key == "" {
 		return func() {}, nil
 	}
@@ -109,9 +126,13 @@ func (control *KeyControls) Acquire(key string) (func(), *keyLimit) {
 	now := time.Now().Unix()
 	control.mu.Lock()
 	rule, configured := control.rules[id]
+	if limit := rule.lockLimit(); limit != nil {
+		control.mu.Unlock()
+		return nil, limit
+	}
 	if configured && !rule.Enabled {
 		control.mu.Unlock()
-		return nil, &keyLimit{Status: 403, Message: "API key disabled by guard", Outcome: "key_disabled"}
+		return nil, &KeyLimit{Status: 403, Message: "API key disabled by guard", Outcome: "key_disabled"}
 	}
 	state := control.states[id]
 	if state == nil {
@@ -120,7 +141,7 @@ func (control *KeyControls) Acquire(key string) (func(), *keyLimit) {
 	}
 	if rule.Concurrency > 0 && state.active >= rule.Concurrency {
 		control.mu.Unlock()
-		return nil, &keyLimit{Status: 429, Message: "API key concurrency limit exceeded", Outcome: "key_concurrency_limited", RetryAfter: 1}
+		return nil, &KeyLimit{Status: 429, Message: "API key concurrency limit exceeded", Outcome: "key_concurrency_limited", RetryAfter: 1}
 	}
 	if rule.RPM > 0 {
 		used := 0
@@ -135,7 +156,7 @@ func (control *KeyControls) Acquire(key string) (func(), *keyLimit) {
 		}
 		if used >= rule.RPM {
 			control.mu.Unlock()
-			return nil, &keyLimit{Status: 429, Message: "API key RPM limit exceeded", Outcome: "key_rate_limited", RetryAfter: max(1, int(oldest+60-now))}
+			return nil, &KeyLimit{Status: 429, Message: "API key RPM limit exceeded", Outcome: "key_rate_limited", RetryAfter: max(1, int(oldest+60-now))}
 		}
 		bucket := &state.buckets[now%60]
 		if bucket.second != now {
@@ -166,8 +187,6 @@ func (control *KeyControls) save(id string, rule KeyRule) error {
 	if control.path == "" {
 		return errors.New("key state path is unavailable")
 	}
-	control.writer.Lock()
-	defer control.writer.Unlock()
 	control.mu.Lock()
 	next := make(map[string]KeyRule, len(control.rules)+1)
 	for id, rule := range control.rules {
@@ -274,6 +293,7 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID          string `json:"id"`
 		Enabled     *bool  `json:"enabled"`
+		Locked      *bool  `json:"locked"`
 		RPM         *int   `json:"rpm"`
 		Concurrency *int   `json:"concurrency"`
 		Label       string `json:"label"`
@@ -285,6 +305,8 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid key settings", 400)
 		return
 	}
+	control.writer.Lock()
+	defer control.writer.Unlock()
 	var found *keyView
 	for _, item := range control.list(g.audit.journal) {
 		if item.ID == input.ID {
@@ -297,7 +319,10 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "key is not in recent requests or saved policies", 404)
 		return
 	}
-	rule := KeyRule{MaskedKey: found.MaskedKey, Label: strings.TrimSpace(input.Label), Enabled: *input.Enabled, RPM: *input.RPM, Concurrency: *input.Concurrency}
+	rule := KeyRule{MaskedKey: found.MaskedKey, Label: strings.TrimSpace(input.Label), Enabled: *input.Enabled, Locked: found.Locked, RPM: *input.RPM, Concurrency: *input.Concurrency}
+	if input.Locked != nil {
+		rule.Locked = *input.Locked
+	}
 	if !validKeyRule(input.ID, rule) {
 		http.Error(w, "invalid key settings", 400)
 		return
@@ -315,7 +340,7 @@ func (s *Service) BindKeys(control *KeyControls) {
 	s.mu.Unlock()
 }
 
-func (limit *keyLimit) Error() string { return fmt.Sprintf("%s (%d)", limit.Message, limit.Status) }
+func (limit *KeyLimit) Error() string { return fmt.Sprintf("%s (%d)", limit.Message, limit.Status) }
 
 func (control *KeyControls) HasRuleForRequest(r *http.Request) bool {
 	control.mu.Lock()

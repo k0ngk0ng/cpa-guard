@@ -806,9 +806,23 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	requestID := newRequestID()
 	w.Header().Set("X-Cpa-Guard-Request-ID", requestID)
 	key, credentialError := requestAPIKey(r)
-	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), KeyID: mask.KeyID(key), RemoteIP: r.RemoteAddr, ReceivedAt: start})
+	keyID := mask.KeyID(key)
+	record := p.journal.Begin(mask.RequestIdentity{ID: requestID, Method: r.Method, Path: requestLogPath(r), APIKey: maskAPIKey(key), KeyID: keyID, RemoteIP: r.RemoteAddr, ReceivedAt: start})
 	r = r.WithContext(mask.WithRequestRecord(r.Context(), record))
 	w = record.Wrap(w)
+	rejectKey := func(limit *mask.KeyLimit) {
+		if limit.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(limit.RetryAfter))
+		}
+		record.SetRejectionReason(limit.AdminReason)
+		sendJSONError(w, limit.Status, limit.Message, 0)
+		p.metrics.recordStatus(limit.Status)
+		p.logRequest(requestID, r, limit.Status, 0, limit.Outcome, start)
+	}
+	if limit := p.cfg.KeyControls.CheckLock(keyID); limit != nil {
+		rejectKey(limit)
+		return
+	}
 	rejectACL := func(err *httpError) {
 		record.SetRejectionReason(err.AdminReason)
 		sendJSONError(w, err.Status, err.Message, 0)
@@ -827,11 +841,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var selectedMask *mask.Request
-	if p.cfg.Mask != nil {
-		key, keyErr := requestAPIKey(r)
-		if keyErr == nil {
-			selectedMask = p.cfg.Mask.ForKey(key)
-		}
+	if p.cfg.Mask != nil && credentialError == nil {
+		selectedMask = p.cfg.Mask.ForKey(key)
 	}
 	if !p.acquire() {
 		sendJSONError(w, http.StatusServiceUnavailable, "retry capacity is currently full", 0)
@@ -841,12 +852,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer p.release()
 	releaseKey, keyLimit := p.cfg.KeyControls.Acquire(key)
 	if keyLimit != nil {
-		if keyLimit.RetryAfter > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(keyLimit.RetryAfter))
-		}
-		sendJSONError(w, keyLimit.Status, keyLimit.Message, 0)
-		p.metrics.recordStatus(keyLimit.Status)
-		p.logRequest(requestID, r, keyLimit.Status, 0, keyLimit.Outcome, start)
+		rejectKey(keyLimit)
 		return
 	}
 	defer releaseKey()
@@ -901,7 +907,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var capture *session.Capture
 	if p.archive != nil && credentialError == nil && body != nil {
 		capture = p.archive.Begin(w, r, session.Source{
-			RequestID: requestID, KeyID: mask.KeyID(key), KeyLabel: maskAPIKey(key),
+			RequestID: requestID, KeyID: keyID, KeyLabel: maskAPIKey(key),
 			Data: body.data, Path: body.path, Size: body.size, Report: record.UpdateSession,
 		})
 		if capture != nil {
@@ -911,7 +917,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var exchange *mask.Exchange
 	var socketExchange *webSocketExchange
 	if isWebSocketRequest(r) {
-		socketExchange = &webSocketExchange{policy: policy, selected: selectedMask}
+		socketExchange = &webSocketExchange{keyID: keyID, policy: policy, selected: selectedMask}
 	}
 	if selectedMask != nil && socketExchange == nil {
 		record.MaskStarted()

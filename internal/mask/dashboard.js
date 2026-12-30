@@ -135,6 +135,9 @@
   const keyRows = document.querySelector("#key-rows");
   const keyModal = document.querySelector("#key-modal");
   const keyForm = document.querySelector("#key-form");
+  const statusInput = keyForm.elements.namedItem("status");
+  const statusLabels = Object.fromEntries(Array.from(statusInput.options, option => [option.value, option.text]));
+  const keyState = item => item.locked ? "locked" : item.enabled ? "enabled" : "disabled";
   const keyStatus = document.querySelector("#key-status");
   const keyEditStatus = document.querySelector("#key-edit-status");
   const keyItems = new Map();
@@ -148,7 +151,8 @@
       for (const item of data.items) {
         keyItems.set(item.id, item);
         const row = document.createElement("tr"); row.dataset.keyId = item.id;
-        for (const text of [item.maskedKey, item.label || "—", item.enabled ? "启用" : "禁用", item.rpm || "不限", item.concurrency || "不限", item.active]) {
+        row.dataset.status = keyState(item);
+        for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active]) {
           const cell = document.createElement("td"); cell.textContent = String(text); row.append(cell);
         }
         const cell = document.createElement("td"); const button = document.createElement("button");
@@ -513,13 +517,14 @@
     const button = event.target.closest("[data-edit-key]");
     if (!button) return;
     const item = keyItems.get(button.dataset.editKey);
-    for (const name of ["id", "maskedKey", "label", "enabled", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+    for (const name of ["id", "maskedKey", "label", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+    statusInput.value = keyState(item);
     keyEditStatus.textContent = ""; keyModal.showModal();
   });
   keyForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = Object.fromEntries(new FormData(keyForm));
-    const settings = {id: input.id, label: input.label, enabled: input.enabled === "true", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
+    const settings = {id: input.id, label: input.label, enabled: input.status !== "disabled", locked: input.status === "locked", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
     const button = keyForm.querySelector('button[type="submit"]'); button.disabled = true;
     try {
       const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(settings)});
