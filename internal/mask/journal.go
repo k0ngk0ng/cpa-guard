@@ -292,6 +292,18 @@ func (record *RequestRecord) snapshot() auditEntry {
 	return entry
 }
 
+func (journal *Journal) forgetKey(id string) {
+	journal.mu.Lock()
+	defer journal.mu.Unlock()
+	for _, record := range journal.byID {
+		record.mu.Lock()
+		if record.entry.KeyID == id {
+			record.entry.KeyID = ""
+		}
+		record.mu.Unlock()
+	}
+}
+
 func (journal *Journal) snapshot() ([]auditEntry, uint64) {
 	journal.mu.Lock()
 	records := make([]*RequestRecord, 0, journal.size)
@@ -416,17 +428,3 @@ func (w *observedWriter) FlushError() error {
 }
 
 func (w *observedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func clock(value time.Time) string {
-	if value.IsZero() {
-		return "—"
-	}
-	return value.UTC().Format("15:04:05.000")
-}
-
-func shortClock(value time.Time) string {
-	if value.IsZero() {
-		return "—"
-	}
-	return value.UTC().Format("01-02 15:04:05")
-}

@@ -12,7 +12,11 @@ The version next to **Guard** identifies the process serving the dashboard. Run 
 
 Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, token quota, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
 
-Set **Token 总额度** to a positive cumulative allowance per key. **追加** increases the allowance without clearing usage. Zero means unlimited. Once the reported usage reaches the allowance, Guard rejects new requests and WebSocket turns with a generic `429`. In-flight requests can finish and exceed the allowance. Responses without usable upstream counts incur no deduction. Back up `state/keys.toml` and `state/keys.toml.usage/` together. [Counting rules and recovery](docs/masking.md#token-额度)
+Set **Token 月额度** to a monthly allowance per key. Zero means unlimited. Each key resets at midnight on **每月起始日** (1–31, default 1). Shorter months use their last day. **追加** adds tokens for the current period only. The dashboard and reset schedule share `[guard] timezone`, which defaults to `Asia/Shanghai`. Log timestamps remain in UTC.
+
+Once the reported usage reaches the allowance, Guard rejects new requests and WebSocket turns with a generic `429`. In-flight requests can finish and exceed the allowance. Responses without usable upstream counts incur no deduction. Back up `state/keys.toml` and `state/keys.toml.usage.sqlite` together. [Counting rules and recovery](docs/masking.md#token-额度)
+
+**编辑** changes a key's policy. **删除** removes its Guard policy and usage while retaining the request history. The upstream credential stays valid. Its next request uses the default rules and puts it back on the list.
 
 Select **锁定（429）** when adding or editing a key to reject all new proxy requests for that key locally. The lock survives restarts. New WebSocket handshakes receive HTTP `429` and new messages on existing connections receive an error event with status `429`. Select **启用** to resume access with the existing RPM and concurrency limits. **禁用（403）** retains the previous disabled behavior.
 
@@ -43,6 +47,7 @@ Copy `.env.example` to the service's `.env` and adjust the retry budget to the c
 | Variable | Default | Meaning |
 | --- | ---: | --- |
 | `APP_PORT` | `8217` | Listening port when `LISTEN_ADDR` is unset |
+| `GUARD_TIMEZONE` | `Asia/Shanghai` | IANA time zone for dashboard timestamps and monthly token resets |
 | `UPSTREAM_URL` | `http://127.0.0.1:8317` | Existing CPA endpoint |
 | `MASK_ENABLED` | `false` | Enable masking explicitly; when false or unset, mask files and seeds are ignored |
 | `MASK_CONFIG_FILE` | `mask.json` | Configuration in the working directory; required when masking is enabled |

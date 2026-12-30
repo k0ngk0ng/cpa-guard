@@ -19,6 +19,7 @@ import (
 const defaultConfigFile = "config.toml"
 
 type guardSettings struct {
+	Timezone        *string `toml:"timezone,omitempty" env:"GUARD_TIMEZONE"`
 	KeyStateFile    *string `toml:"key_state_file,omitempty" env:"GUARD_KEY_STATE_FILE"`
 	AppPort         *int    `toml:"app_port,omitempty" env:"APP_PORT"`
 	ListenAddr      *string `toml:"listen_addr,omitempty" env:"LISTEN_ADDR"`
@@ -68,7 +69,7 @@ func loadConfigMode(strict bool) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	cfg.KeyControls, err = mask.LoadKeyControls(cfg.KeyStateFile)
+	cfg.KeyControls, err = mask.LoadKeyControls(cfg.KeyStateFile, cfg.Timezone, strict)
 	return cfg, err
 }
 

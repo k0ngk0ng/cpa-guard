@@ -1,11 +1,36 @@
 package mask
 
-import "html/template"
+import (
+	"html/template"
+	"time"
+	_ "time/tzdata"
+)
 
-var dashboardPage = template.Must(template.New("masking").Funcs(template.FuncMap{
-	"reason": auditEntry.description, "usageURL": usageURL, "clock": clock, "stamp": stamp,
-	"shortClock": shortClock, "seconds": seconds, "interval": interval,
-}).Parse(dashboardLayout + dashboardRows + dashboardDetails))
+const DefaultTimezone = "Asia/Shanghai"
+
+var defaultZone, _ = time.LoadLocation(DefaultTimezone)
+
+func newDashboardPage(zone *time.Location) *template.Template {
+	label := zone.String()
+	if label == DefaultTimezone {
+		label = "UTC+8"
+	}
+	format := func(layout string) func(time.Time) string {
+		return func(value time.Time) string {
+			if value.IsZero() {
+				return "—"
+			}
+			return value.In(zone).Format(layout)
+		}
+	}
+	return template.Must(template.New("masking").Funcs(template.FuncMap{
+		"reason": auditEntry.description, "usageURL": usageURL, "seconds": seconds, "interval": interval,
+		"clock": format("15:04:05.000"), "shortClock": format("01-02 15:04:05"), "stamp": format(time.RFC3339Nano),
+		"timezone": zone.String, "zoneLabel": func() string { return label },
+	}).Parse(dashboardLayout + dashboardRows + dashboardDetails))
+}
+
+var defaultDashboard = newDashboardPage(defaultZone)
 
 const dashboardLayout = `<!doctype html>
 <html lang="zh-CN"><head>
@@ -55,7 +80,7 @@ td small{display:block}
 code{font-size:.88rem;overflow-wrap:anywhere}
 .numeric{text-align:right;white-space:nowrap}
 .request-table{table-layout:fixed}
-.request-table th:nth-child(1){width:116px}
+.request-table th:nth-child(1){width:136px;white-space:normal;overflow-wrap:anywhere}
 .request-table th:nth-child(2){width:62px}
 .request-table th:nth-child(3){width:14%}
 .request-table th:nth-child(4){width:56px}
@@ -126,16 +151,21 @@ dialog header{margin-bottom:16px}
 .key-actions{display:flex;gap:6px;justify-content:flex-end}
 .key-actions button{white-space:nowrap}
 .key-actions button[data-top-up]{color:var(--accent)}
+.key-actions button[data-delete-key],.key-actions button[data-delete-key]:hover{color:var(--warn)}
+.key-table td:nth-child(7) small{margin-top:4px}
 #key-modal{width:min(640px,calc(100vw - 24px))}
-#top-up-modal{width:min(420px,calc(100vw - 24px))}
-#top-up-modal p{overflow-wrap:anywhere}
+#top-up-modal,#delete-key-modal{width:min(420px,calc(100vw - 24px))}
+#top-up-modal p,#delete-key-modal p{overflow-wrap:anywhere}
+#delete-key-modal p+p{margin:10px 0 18px}
+#delete-key-form{display:flex;justify-content:flex-end;gap:10px}
+#delete-key-form button[type="submit"]{background:var(--warn);color:var(--card);border-color:var(--warn)}
 #top-up-form{margin-top:14px;grid-template-columns:1fr auto}
 #top-up-balance{grid-column:1/-1;font-variant-numeric:tabular-nums}
-.key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.key-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .key-form label{display:flex;flex-direction:column;gap:5px}
 .key-form input{min-width:0}
 .key-form button{align-self:end}
-#key-form button{grid-column:1/-1}
+#key-form label:first-of-type,#key-form button{grid-column:1/-1}
 @media(max-width:1090px){
 .request-table,.request-table tbody{display:block}
 .request-table thead,.correlation thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -159,7 +189,7 @@ dialog header{margin-bottom:16px}
 .correlation td{border:none;padding:0;text-align:left}
 .correlation .identity{grid-column:1/-1}
 .correlation .identity small{margin-bottom:2px}
-.correlation td[data-label]:before{display:block;content:attr(data-label);font-size:.8rem;color:var(--soft)}
+.correlation td[data-label]:before{display:block;content:attr(data-label);font-size:.8rem;color:var(--soft);overflow-wrap:anywhere}
 }
 @media(max-width:760px){
 main{padding:14px 12px}
@@ -206,7 +236,7 @@ dialog header{gap:6px}
 .matches th:nth-child(4){width:12%}
 }
 ` + sessionStyles + `</style></head>
-<body><main data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
+<body><main data-timezone="{{timezone}}" data-zone-label="{{zoneLabel}}" data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
 <header><div><h1>Guard <small id="guard-version">{{.Version}}</small></h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
@@ -217,7 +247,7 @@ dialog header{gap:6px}
 <label>自动刷新<select name="refresh" aria-label="自动刷新间隔"><option value="0" {{if eq .Refresh 0}}selected{{end}}>关闭</option><option value="5" {{if eq .Refresh 5}}selected{{end}}>5 秒</option><option value="10" {{if eq .Refresh 10}}selected{{end}}>10 秒</option><option value="30" {{if eq .Refresh 30}}selected{{end}}>30 秒</option><option value="60" {{if eq .Refresh 60}}selected{{end}}>60 秒</option><option value="120" {{if eq .Refresh 120}}selected{{end}}>2 分钟</option><option value="300" {{if eq .Refresh 300}}selected{{end}}>5 分钟</option></select></label>
 <label>每页<select name="page_size" aria-label="每页条数"><option value="50" {{if eq .PageSize 50}}selected{{end}}>50</option><option value="100" {{if eq .PageSize 100}}selected{{end}}>100</option><option value="200" {{if eq .PageSize 200}}selected{{end}}>200</option></select></label><button type="submit">手动刷新</button></form>
 <p id="feed-status" class="feed-status" role="status"></p>
-<div class="table-wrap"><table class="request-table"><thead><tr><th>收到请求（UTC）</th><th>方法</th><th>接口</th><th>HTTP</th>
+<div class="table-wrap"><table class="request-table"><thead><tr><th>收到请求（{{zoneLabel}}）</th><th>方法</th><th>接口</th><th>HTTP</th>
 <th class="numeric">总耗时</th>
 <th class="numeric" title="各次提交到读取结束的耗时之和，不含重试间隔">上游耗时</th>
 <th class="numeric" title="各次提交到收到响应头或中断的等待时间之和">等待响应头</th><th>处理结果</th><th>Key</th><th>upstream request_id</th><th></th></tr></thead>
@@ -226,7 +256,7 @@ dialog header{gap:6px}
 </section>
 {{if .Recording}}` + sessionLayout + `{{end}}
 <section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
-<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th>Token 已用 / 总额</th><th>剩余 Token</th><th></th></tr></thead>
+<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th>本期 Token 已用 / 总额</th><th>剩余 Token</th><th></th></tr></thead>
 <tbody id="key-rows"></tbody></table></div>
 </section>
 <form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form>
@@ -234,21 +264,29 @@ dialog header{gap:6px}
 <header><h2>请求详情</h2><button type="button" data-refresh-detail>刷新详情</button><button type="button" data-close="request-modal">关闭</button></header>
 <p id="detail-status" class="feed-status" role="status"></p><div id="request-details"></div></dialog>
 <dialog id="key-modal" aria-labelledby="key-title">
-<header><h2 id="key-title">Key 设置</h2><button type="button" data-close="key-modal">关闭</button></header>
+<header><h2 id="key-title">编辑 Key</h2><button type="button" data-close="key-modal">关闭</button></header>
 <form id="key-form" class="key-form" method="post" action="/guard/keys" autocomplete="off"><input type="hidden" name="id">
 <label>Key<input name="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="粘贴完整的 API Key" required></label>
 <label>名称<input name="label" maxlength="64"></label>
 <label>状态<select name="status"><option value="enabled">启用</option><option value="locked">锁定（429）</option><option value="disabled">禁用（403）</option></select></label>
-<label>Token 总额度（0 为不限）<input name="tokenQuota" type="number" inputmode="numeric" min="0" max="9007199254740991" value="0" required></label>
+<label>Token 月额度（0 为不限）<input name="tokenQuota" type="number" inputmode="numeric" min="0" max="9007199254740991" value="0" required></label>
+<label>每月起始日（{{zoneLabel}}）<input name="tokenResetDay" type="number" inputmode="numeric" min="1" max="31" value="1" required></label>
 <label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" value="0" required></label>
 <label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" value="0" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
 <dialog id="top-up-modal" aria-labelledby="top-up-title">
-<header><h2 id="top-up-title">追加 Token</h2><button type="button" data-close="top-up-modal">关闭</button></header>
+<header><h2 id="top-up-title">追加本期 Token</h2><button type="button" data-close="top-up-modal">关闭</button></header>
 <p id="top-up-key"></p><small id="top-up-current"></small>
 <form id="top-up-form" class="key-form" method="post" action="/guard/keys">
 <label>追加数量<input name="addTokens" type="number" inputmode="numeric" min="1" required></label>
 <button type="submit">确认追加</button><output id="top-up-balance"></output>
 </form><p class="feed-status" id="top-up-status" role="status"></p></dialog>
+<dialog id="delete-key-modal" aria-labelledby="delete-key-title" aria-describedby="delete-key-description">
+<header><h2 id="delete-key-title">删除 Key</h2></header>
+<p id="delete-key-target"></p>
+<p id="delete-key-description">删除后，Guard 将清除该 Key 的策略和用量，保留请求记录。此操作不会撤销上游凭据。新请求会按默认规则处理，Key 会重新出现在列表中。</p>
+<form id="delete-key-form" method="post" action="/guard/keys">
+<button type="button" data-close="delete-key-modal" autofocus>取消</button><button type="submit">确认删除</button>
+</form><p class="feed-status" id="delete-key-status" role="status"></p></dialog>
 </main></body></html>
 {{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`
 
@@ -297,7 +335,7 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 <div title="收到用户请求到开始写回响应头"><dt>开始回传用时</dt><dd>{{interval .Time .ReturnedAt}}</dd></div>
 <div><dt>Mask 处理</dt>{{if .MaskProcessed}}<dd>{{seconds .MaskDuration}}</dd>{{else}}<dd class="muted">{{if or .Completed .Attempts}}未执行{{else}}—{{end}}</dd>{{end}}</div>
 </dl>
-<h3>请求时间线 · UTC</h3>
+<h3>请求时间线 · {{zoneLabel}}</h3>
 <ol class="steps">
 <li><strong>收到用户请求</strong>{{template "timestamp" .Time}}</li>
 {{if not .MaskStartedAt.IsZero}}
@@ -329,14 +367,14 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 {{$multiple := gt (len .Attempts) 1}}
 <h3>上游请求{{if $multiple}} · {{len .Attempts}} 次尝试{{end}}</h3>
 {{if $multiple}}<p>累计等待响应头 {{seconds .HeaderWait}} · 重试间隔 {{seconds .RetryGap}}</p>{{end}}
-<table><thead><tr><th>upstream request_id</th><th>提交（UTC）</th><th>响应头</th><th>结束</th>
+<table><thead><tr><th>upstream request_id</th><th>提交（{{zoneLabel}}）</th><th>响应头</th><th>结束</th>
 <th class="numeric">等待响应头</th><th class="numeric" title="流式响应的读取和回传可能同时进行">读取响应</th><th class="numeric">本次耗时</th>
 {{if $multiple}}<th class="numeric">重试间隔</th>{{end}}</tr></thead>
 <tbody>{{range .Attempts}}
 <tr data-cpa-attempt="{{.Number}}" data-cpa-request-id="{{.RequestID}}">
 <td class="identity"><small>第 {{.Number}} 次 · {{if .Status}}HTTP {{.Status}}{{else if .FinishedAt.IsZero}}等待响应头{{else if and (eq $.Outcome "client_cancelled") (eq .Number $.AttemptCount)}}客户端取消{{else}}网络错误{{end}}</small>
 {{if .RequestID}}<a href="{{usageURL .RequestID}}" target="_blank" rel="noopener noreferrer"><code title="{{.TraceID}}">{{.RequestID}}</code></a>{{else if .Status}}upstream 未返回可识别的 request_id{{else}}—{{end}}</td>
-<td data-label="提交（UTC）">{{template "timestamp" .SubmittedAt}}</td>
+<td data-label="提交（{{zoneLabel}}）">{{template "timestamp" .SubmittedAt}}</td>
 <td data-label="响应头">{{template "timestamp" .ResponseAt}}</td>
 <td data-label="结束">{{template "timestamp" .FinishedAt}}</td>
 <td data-label="等待响应头" class="numeric">{{seconds .HeaderWait}}</td>

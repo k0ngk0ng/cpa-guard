@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"compress/gzip"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/ncruces/go-sqlite3/driver"
 	"golang.org/x/net/websocket"
 )
 
@@ -37,7 +39,7 @@ func checkQuota(t *testing.T, f *fixture, amount, used int64) keyItem {
 		if item.MaskedKey != "sk-f****9381" || item.TokenQuota == 0 && item.TokensUsed == 0 {
 			continue
 		}
-		if item.TokenQuota != amount || item.TokensUsed != used || amount > 0 && (item.TokensRemaining == nil || *item.TokensRemaining != max(0, amount-used)) || amount == 0 && item.TokensRemaining != nil {
+		if item.TokenLimit != amount || item.TokensUsed != used || amount > 0 && (item.TokenQuota+item.TokenTopUp != amount || item.TokensRemaining == nil || *item.TokensRemaining != max(0, amount-used)) || amount == 0 && item.TokensRemaining != nil {
 			t.Fatalf("want quota=%d used=%d, got %+v", amount, used, item)
 		}
 		return item
@@ -199,16 +201,19 @@ func TestTokenQuotaStorageFailure(t *testing.T) {
 		fmt.Fprint(w, `{"usage":{"total_tokens":5}}`)
 	})
 	item, csrf := allocateQuota(t, f, 10)
-	path := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml.usage", item.ID)
-	if err := os.Mkdir(path+".blocked", 0700); err != nil {
+	path := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml.usage.sqlite")
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(path, path+".saved"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("CREATE TRIGGER block_usage BEFORE UPDATE ON token_usage BEGIN SELECT RAISE(ABORT, 'storage failure'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(path+".blocked", path); err != nil {
-		t.Fatal(err)
+	if n := postKeySettings(t, f, map[string]any{"id": item.ID, "addTokens": 10}, csrf); n != 500 {
+		t.Fatal("failed top-up should not be accepted", n)
 	}
+	checkQuota(t, f, 10, 0)
 	if n, _ := ask(t, f, "first", quotaKey); n != 200 {
 		t.Fatal(n)
 	}
@@ -216,7 +221,7 @@ func TestTokenQuotaStorageFailure(t *testing.T) {
 	if n, _ := ask(t, f, "blocked", quotaKey); n != 503 || f.requests.Load() != 1 {
 		t.Fatal("failed usage write allowed unaccounted traffic", n)
 	}
-	if err := os.Remove(path); err != nil {
+	if _, err := db.Exec("DROP TRIGGER block_usage"); err != nil {
 		t.Fatal(err)
 	}
 	if n := saveKey(t, f, item, csrf); n != 200 {
@@ -370,7 +375,7 @@ func TestTokenQuotaLifecycle(t *testing.T) {
 	if n := postKeySettings(t, f, topUp, csrf); n != 200 {
 		t.Fatal("top-up failed", n)
 	}
-	if got := checkQuota(t, f, 15, 12); got.Label != "Team" {
+	if got := checkQuota(t, f, 15, 12); got.Label != "Team" || got.TokenQuota != 12 || got.TokenTopUp != 3 {
 		t.Fatal("top-up overwrote policy", got)
 	}
 	if n, _ := ask(t, f, "overrun", quotaKey); n != 200 {
@@ -378,13 +383,19 @@ func TestTokenQuotaLifecycle(t *testing.T) {
 	}
 	checkQuota(t, f, 15, 18)
 	expectQuotaRejection(t, f)
-	for _, amount := range []int64{0, 18, 24} {
+	for _, amount := range []int64{0, 15, 21} {
 		edit := map[string]any{"id": item.ID, "enabled": true, "rpm": 0, "concurrency": 0, "tokenQuota": amount}
 		if n := postKeySettings(t, f, edit, csrf); n != 200 {
 			t.Fatal("change quota", n)
 		}
-		checkQuota(t, f, amount, 18)
-		if amount == 18 {
+		limit := amount
+		if amount > 0 {
+			limit += 3
+		}
+		if got := checkQuota(t, f, limit, 18); got.TokenQuota != amount {
+			t.Fatal("monthly allowance changed unexpectedly", got)
+		}
+		if limit == 18 {
 			expectQuotaRejection(t, f)
 		} else if n, _ := ask(t, f, "enabled", quotaKey); n != 200 {
 			t.Fatal(n)

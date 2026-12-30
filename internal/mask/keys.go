@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,14 +26,15 @@ import (
 )
 
 type KeyRule struct {
-	MaskedKey   string `json:"maskedKey" toml:"masked_key"`
-	Label       string `json:"label" toml:"label"`
-	Enabled     bool   `json:"enabled" toml:"enabled"`
-	Locked      bool   `json:"locked" toml:"locked,omitempty"`
-	RPM         int    `json:"rpm" toml:"rpm"`
-	Concurrency int    `json:"concurrency" toml:"concurrency"`
-	TokenQuota  int64  `json:"tokenQuota" toml:"token_quota,omitempty"`
-	counter     *TokenCounter
+	MaskedKey     string `json:"maskedKey" toml:"masked_key"`
+	Label         string `json:"label" toml:"label"`
+	Enabled       bool   `json:"enabled" toml:"enabled"`
+	Locked        bool   `json:"locked" toml:"locked,omitempty"`
+	RPM           int    `json:"rpm" toml:"rpm"`
+	Concurrency   int    `json:"concurrency" toml:"concurrency"`
+	TokenQuota    int64  `json:"tokenQuota" toml:"token_quota,omitzero"`
+	TokenResetDay int    `json:"tokenResetDay" toml:"token_reset_day,omitzero"`
+	counter       *TokenCounter
 }
 
 type keyBucket struct {
@@ -43,6 +46,8 @@ type keyRuntime struct {
 	buckets [60]keyBucket
 }
 type KeyControls struct {
+	zone   *time.Location
+	db     *sql.DB
 	known  map[string]string
 	mu     sync.Mutex
 	writer sync.Mutex
@@ -52,6 +57,11 @@ type KeyControls struct {
 	states map[string]*keyRuntime
 }
 
+type keyState struct {
+	UsageStore string             `toml:"usage_store,omitempty"`
+	Keys       map[string]KeyRule `toml:"keys"`
+}
+
 type KeyLimit struct {
 	Status                        int
 	Message, Outcome, AdminReason string
@@ -59,10 +69,13 @@ type KeyLimit struct {
 type keyView struct {
 	ID string `json:"id"`
 	KeyRule
-	Active          int    `json:"active"`
-	TokensUsed      int64  `json:"tokensUsed"`
-	TokensRemaining *int64 `json:"tokensRemaining"`
-	UsageError      bool   `json:"usageError,omitempty"`
+	Active          int        `json:"active"`
+	TokensUsed      int64      `json:"tokensUsed"`
+	TokenTopUp      int64      `json:"tokenTopUp"`
+	TokenLimit      int64      `json:"tokenLimit"`
+	NextResetAt     *time.Time `json:"nextResetAt,omitempty"`
+	TokensRemaining *int64     `json:"tokensRemaining"`
+	UsageError      bool       `json:"usageError,omitempty"`
 }
 
 func KeyID(key string) string {
@@ -91,34 +104,50 @@ func validNewKey(key string) bool {
 	})
 }
 
-func LoadKeyControls(path string) (*KeyControls, error) {
-	control := &KeyControls{known: make(map[string]string), path: path, csrf: rand.Text(), rules: make(map[string]KeyRule), states: make(map[string]*keyRuntime)}
+func LoadKeyControls(path string, zone *time.Location, readonly bool) (*KeyControls, error) {
+	if zone == nil {
+		zone = defaultZone
+	}
+	control := &KeyControls{zone: zone, known: make(map[string]string), path: path, csrf: rand.Text(), rules: make(map[string]KeyRule), states: make(map[string]*keyRuntime)}
 	if path == "" {
 		return control, nil
 	}
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
+		if _, dbErr := os.Lstat(path + ".usage.sqlite"); !os.IsNotExist(dbErr) {
+			return nil, errors.New("guard token database exists without its key state")
+		}
 		return control, nil
 	}
 	if err != nil || len(raw) > 1<<20 {
 		return nil, errors.New("cannot read guard key state")
 	}
-	var stored struct {
-		Keys map[string]KeyRule `toml:"keys"`
-	}
+	var stored keyState
 	metadata, err := toml.Decode(string(raw), &stored)
-	if err != nil || len(metadata.Undecoded()) != 0 || len(stored.Keys) > 1000 {
+	if err != nil || len(metadata.Undecoded()) != 0 || len(stored.Keys) > 1000 ||
+		stored.UsageStore != "" && stored.UsageStore != "sqlite" {
 		return nil, errors.New("invalid guard key state")
 	}
 	for id, rule := range stored.Keys {
+		if !metadata.IsDefined("keys", id, "token_reset_day") {
+			rule.TokenResetDay = 1
+		}
 		if !validKeyRule(id, rule) {
 			return nil, errors.New("invalid guard key state")
 		}
-		rule.counter, err = control.loadCounter(id, rule.TokenQuota > 0)
-		if err != nil {
+		control.rules[id] = rule
+	}
+	if err := control.loadUsage(readonly, stored.UsageStore == "sqlite"); err != nil {
+		control.Close()
+		return nil, fmt.Errorf("cannot load token quotas: %w", err)
+	}
+	if readonly {
+		control.Close()
+	} else if control.db != nil && stored.UsageStore == "" {
+		if err := control.writeRules(control.rules); err != nil {
+			control.Close()
 			return nil, err
 		}
-		control.rules[id] = rule
 	}
 	return control, nil
 }
@@ -128,6 +157,7 @@ func validKeyRule(id string, rule KeyRule) bool {
 	return err == nil && len(decoded) == 32 && id == strings.ToLower(id) &&
 		rule.RPM >= 0 && rule.RPM <= 1000000 && rule.Concurrency >= 0 && rule.Concurrency <= 100000 &&
 		rule.TokenQuota >= 0 && rule.TokenQuota <= maxTokenQuota &&
+		rule.TokenResetDay >= 1 && rule.TokenResetDay <= 31 &&
 		utf8.RuneCountInString(rule.Label) <= 64 && len(rule.Label) <= 256 && !strings.ContainsAny(rule.Label, "\r\n\x00")
 }
 
@@ -142,10 +172,13 @@ func (control *KeyControls) accessLimit(id string) *KeyLimit {
 		return &KeyLimit{Status: http.StatusForbidden, Message: "API key disabled by guard", Outcome: "key_disabled"}
 	case rule.TokenQuota == 0:
 		return nil
-	case rule.counter.used.Load() >= rule.TokenQuota:
-		return &KeyLimit{Status: http.StatusTooManyRequests, Outcome: "key_quota_exhausted", AdminReason: "Token 额度耗尽，请在「Key 管理」中追加额度。"}
-	case rule.counter.failed.Load():
+	}
+	balance := rule.counter.balance(time.Now())
+	if balance.failed {
 		return &KeyLimit{Status: http.StatusServiceUnavailable, Message: "service unavailable", Outcome: "key_usage_error", AdminReason: "用量保存失败，请检查存储并重新保存此 Key 的设置。"}
+	}
+	if balance.used >= rule.TokenQuota+balance.topUp {
+		return &KeyLimit{Status: http.StatusTooManyRequests, Outcome: "key_quota_exhausted", AdminReason: "本期 Token 额度耗尽，请在「Key 管理」中追加额度或等待下次重置。"}
 	}
 	return nil
 }
@@ -213,51 +246,120 @@ func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 	return release, nil
 }
 
-func (control *KeyControls) save(id string, rule KeyRule) error {
-	if !validKeyRule(id, rule) {
-		return errors.New("invalid key settings")
+func (control *KeyControls) writeRules(rules map[string]KeyRule) error {
+	var output bytes.Buffer
+	stored := keyState{Keys: maps.Clone(rules)}
+	if control.db != nil {
+		stored.UsageStore = "sqlite"
 	}
-	if control.path == "" {
-		return errors.New("key state path is unavailable")
-	}
-	control.mu.Lock()
-	next := make(map[string]KeyRule, len(control.rules)+1)
-	for id, rule := range control.rules {
-		next[id] = rule
-	}
-	control.mu.Unlock()
-	if _, exists := next[id]; !exists && len(next) >= 1000 {
-		return errors.New("too many key policies")
-	}
-	initialize := rule.TokenQuota > 0 && rule.counter == nil
-	if initialize {
-		rule.counter = &TokenCounter{path: filepath.Join(control.path+".usage", id)}
-	}
-	if initialize || rule.counter != nil && rule.counter.failed.Load() {
-		if err := rule.counter.persist(0); err != nil {
-			return err
+	for id, rule := range stored.Keys {
+		if rule.TokenResetDay == 1 {
+			rule.TokenResetDay = 0
+			stored.Keys[id] = rule
 		}
 	}
-	next[id] = rule
-	var output bytes.Buffer
-	stored := struct {
-		Keys map[string]KeyRule `toml:"keys"`
-	}{Keys: next}
 	if toml.NewEncoder(&output).Encode(stored) != nil {
 		return errors.New("cannot encode key settings")
 	}
-	if err := saveKeyFile(control.path, output.Bytes()); err != nil {
+	return saveKeyFile(control.path, output.Bytes())
+}
+
+func (control *KeyControls) save(id string, rule KeyRule) error {
+	if control.path == "" {
+		return errors.New("key state path is unavailable")
+	}
+	next := maps.Clone(control.rules)
+	previous, exists := next[id]
+	if !exists && len(next) >= 1000 {
+		return errors.New("too many key policies")
+	}
+	var changed *tokenBalance
+	if rule.counter == nil && rule.TokenQuota > 0 {
+		counter, err := control.newCounter(id, rule.TokenResetDay)
+		if err != nil {
+			return err
+		}
+		rule.counter = counter
+	} else if c := rule.counter; c != nil {
+		c.writer.Lock()
+		defer c.writer.Unlock()
+		now := time.Now().In(control.zone)
+		b := c.balance(now)
+		if b.topUp > maxTokenQuota-rule.TokenQuota {
+			return errInvalidQuota
+		}
+		if b.failed || b.day != rule.TokenResetDay {
+			if err := c.persist(b, now); err != nil {
+				return err
+			}
+			b.failed = false
+			b.day = rule.TokenResetDay
+			b.next = nextReset(now, b.day)
+			changed = &b
+		}
+	}
+	next[id] = rule
+	if err := control.writeRules(next); err != nil {
 		return err
 	}
 	control.mu.Lock()
-	previous := control.rules[id]
+	defer control.mu.Unlock()
+	if changed != nil {
+		rule.counter.current.Store(changed)
+	}
 	control.rules = next
 	if previous.RPM != rule.RPM {
 		if state := control.states[id]; state != nil {
 			state.buckets = [60]keyBucket{}
 		}
 	}
+	return nil
+}
+
+func (control *KeyControls) remove(id string, journal *Journal) error {
+	rule, configured := control.rules[id]
+	if configured {
+		next := maps.Clone(control.rules)
+		delete(next, id)
+		var tx *sql.Tx
+		if c := rule.counter; c != nil {
+			c.writer.Lock()
+			defer c.writer.Unlock()
+			var err error
+			tx, err = c.db.Begin()
+			if err != nil {
+				return errTokenStorage
+			}
+			defer tx.Rollback()
+			if _, err = tx.Exec("DELETE FROM token_usage WHERE key_id=?", id); err != nil {
+				return errTokenStorage
+			}
+		}
+		if err := control.writeRules(next); err != nil {
+			return err
+		}
+		if tx != nil {
+			if err := tx.Commit(); err != nil {
+				return errors.Join(errTokenStorage, control.writeRules(control.rules))
+			}
+			rule.counter.removed = true
+		}
+		control.mu.Lock()
+		control.rules = next
+		if state := control.states[id]; state != nil {
+			state.buckets = [60]keyBucket{}
+			if state.active == 0 {
+				delete(control.states, id)
+			}
+		}
+		control.mu.Unlock()
+	}
+	control.mu.Lock()
+	delete(control.known, id)
 	control.mu.Unlock()
+	if journal != nil {
+		journal.forgetKey(id)
+	}
 	return nil
 }
 
@@ -309,13 +411,23 @@ func (control *KeyControls) list(journal *Journal) []keyView {
 		known[id] = keyView{ID: id, KeyRule: rule}
 	}
 	items := make([]keyView, 0, len(known))
+	now := time.Now()
 	for id, item := range known {
+		if item.TokenResetDay == 0 {
+			item.TokenResetDay = 1
+		}
 		if item.counter != nil {
-			item.TokensUsed = item.counter.used.Load()
-			item.UsageError = item.counter.failed.Load()
+			b := item.counter.balance(now)
+			item.TokensUsed = b.used
+			item.TokenTopUp = b.topUp
+			item.UsageError = b.failed
+			if item.TokenQuota > 0 {
+				item.NextResetAt = &b.next
+			}
 		}
 		if item.TokenQuota > 0 {
-			remaining := max(0, item.TokenQuota-item.TokensUsed)
+			item.TokenLimit = item.TokenQuota + item.TokenTopUp
+			remaining := max(0, item.TokenLimit-item.TokensUsed)
 			item.TokensRemaining = &remaining
 		}
 		if state := control.states[id]; state != nil {
@@ -348,15 +460,17 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ID          string  `json:"id"`
-		Key         *string `json:"key"`
-		Enabled     *bool   `json:"enabled"`
-		Locked      *bool   `json:"locked"`
-		RPM         *int    `json:"rpm"`
-		Concurrency *int    `json:"concurrency"`
-		Label       *string `json:"label"`
-		TokenQuota  *int64  `json:"tokenQuota"`
-		AddTokens   *int64  `json:"addTokens"`
+		ID            string  `json:"id"`
+		Key           *string `json:"key"`
+		Enabled       *bool   `json:"enabled"`
+		Locked        *bool   `json:"locked"`
+		RPM           *int    `json:"rpm"`
+		Concurrency   *int    `json:"concurrency"`
+		Label         *string `json:"label"`
+		TokenQuota    *int64  `json:"tokenQuota"`
+		TokenResetDay *int    `json:"tokenResetDay"`
+		AddTokens     *int64  `json:"addTokens"`
+		Delete        bool    `json:"delete"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	decoder := json.NewDecoder(r.Body)
@@ -366,10 +480,12 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	creating := input.Key != nil
-	rule := KeyRule{Enabled: true}
-	if input.AddTokens != nil {
-		if creating || input.ID == "" || *input.AddTokens <= 0 || input.TokenQuota != nil || input.Label != nil || input.Enabled != nil || input.Locked != nil || input.RPM != nil || input.Concurrency != nil {
-			http.Error(w, "invalid token top-up", http.StatusBadRequest)
+	rule := KeyRule{Enabled: true, TokenResetDay: 1}
+	if input.Delete || input.AddTokens != nil {
+		mixed := input.TokenQuota != nil || input.TokenResetDay != nil || input.Label != nil ||
+			input.Enabled != nil || input.Locked != nil || input.RPM != nil || input.Concurrency != nil
+		if creating || input.ID == "" || mixed || input.AddTokens != nil && (input.Delete || *input.AddTokens <= 0) {
+			http.Error(w, "invalid key operation", http.StatusBadRequest)
 			return
 		}
 	} else if creating {
@@ -392,7 +508,7 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if creating {
-			http.Error(w, "此 Key 已存在，请在列表中点击「设置」修改。", http.StatusConflict)
+			http.Error(w, "此 Key 已存在，请在列表中点击「编辑」。", http.StatusConflict)
 			return
 		}
 		rule = item.KeyRule
@@ -403,12 +519,8 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "key is not in recent requests or saved policies", 404)
 		return
 	}
-	if input.AddTokens != nil {
-		if rule.TokenQuota == 0 || *input.AddTokens > maxTokenQuota-rule.TokenQuota {
-			http.Error(w, "无法追加额度，请检查当前上限和追加数量。", http.StatusBadRequest)
-			return
-		}
-		rule.TokenQuota += *input.AddTokens
+	if input.TokenResetDay != nil {
+		rule.TokenResetDay = *input.TokenResetDay
 	}
 	if input.TokenQuota != nil {
 		rule.TokenQuota = *input.TokenQuota
@@ -432,7 +544,24 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid key settings", 400)
 		return
 	}
-	if err := control.save(input.ID, rule); err != nil {
+	var err error
+	switch {
+	case input.Delete:
+		err = control.remove(input.ID, g.audit.journal)
+	case input.AddTokens != nil:
+		if rule.TokenQuota == 0 {
+			http.Error(w, "请先设置 Token 月额度。", http.StatusBadRequest)
+			return
+		}
+		err = rule.counter.topUp(*input.AddTokens, rule.TokenQuota)
+	default:
+		err = control.save(input.ID, rule)
+	}
+	if errors.Is(err, errInvalidQuota) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
@@ -442,6 +571,10 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 func (s *Service) BindKeys(control *KeyControls) {
 	s.mu.Lock()
 	s.active.audit.controls = control
+	s.active.audit.page = defaultDashboard
+	if control.zone.String() != DefaultTimezone {
+		s.active.audit.page = newDashboardPage(control.zone)
+	}
 	s.mu.Unlock()
 }
 

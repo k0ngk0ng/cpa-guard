@@ -3,6 +3,7 @@ package mask
 import (
 	"crypto/rand"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,6 +46,7 @@ type auditEntry struct {
 }
 
 type auditTrail struct {
+	page           *template.Template
 	controls       *KeyControls
 	mu             sync.Mutex
 	recent         [historySize]auditEntry
@@ -56,7 +58,7 @@ type auditTrail struct {
 }
 
 func newAuditTrail() *auditTrail {
-	return &auditTrail{logger: slog.New(slog.NewJSONHandler(os.Stderr, nil))}
+	return &auditTrail{page: defaultDashboard, logger: slog.New(slog.NewJSONHandler(os.Stderr, nil))}
 }
 
 func newDecision(w http.ResponseWriter, v *vault, r route) auditEntry {
@@ -260,7 +262,7 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request, version st
 	default:
 		view.Scope = fmt.Sprintf("%d 个 Key", len(g.allowKeys))
 	}
-	dashboardPage.Execute(w, view)
+	g.audit.page.Execute(w, view)
 }
 
 func (e auditEntry) Interrupted() bool {

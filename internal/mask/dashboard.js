@@ -165,7 +165,7 @@
         const row = document.createElement("tr"); row.dataset.keyId = item.id;
         row.dataset.status = keyDisplayState(item);
         const used = tokenCount(item.tokensUsed);
-        const quota = item.tokenQuota ? used + " / " + tokenCount(item.tokenQuota) : "不限";
+        const quota = item.tokenQuota ? used + " / " + tokenCount(item.tokenLimit) : "不限";
         const remaining = item.tokenQuota ? tokenCount(item.tokensRemaining) : "—";
         for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active, quota, remaining]) {
           const cell = row.insertCell(); cell.textContent = String(text);
@@ -174,13 +174,19 @@
         const actions = element("div", "", "key-actions");
         if (item.tokenQuota) {
           const progress = document.createElement("progress");
-          progress.max = item.tokenQuota; progress.value = item.tokensUsed;
+          progress.max = item.tokenLimit; progress.value = item.tokensUsed;
           progress.setAttribute("aria-label", "Token 已用比例"); row.cells[6].append(progress);
+          const reset = localTime(item.nextResetAt);
+          const expiry = element("small", (item.tokenTopUp ? "已追加 " + tokenCount(item.tokenTopUp) + " · " : "") + reset.slice(0, 10) + " 重置");
+          expiry.title = reset.slice(0, 19) + " " + main.dataset.zoneLabel;
+          row.cells[6].append(expiry);
           const topUp = element("button", "追加");
           topUp.type = "button"; topUp.dataset.topUp = item.id; actions.append(topUp);
         }
-        const button = element("button", "设置");
+        const button = element("button", "编辑");
         button.type = "button"; button.dataset.editKey = item.id; actions.append(button);
+        const remove = element("button", "删除");
+        remove.type = "button"; remove.dataset.deleteKey = item.id; actions.append(remove);
         row.insertCell().append(actions); content.append(row);
       }
       if (!data.items.length) {
@@ -226,10 +232,18 @@
     footer.replaceChildren(element("small", `${summary} · 第 ${data.page} / ${data.pages} 页`));
     if (data.pages > 1) footer.append(prev, more);
   };
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: main.dataset.timezone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hourCycle: "h23"
+  });
+  const localTime = value => {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}`;
+  };
   const stamp = (value, date = false) => {
-    const iso = new Date(value).toISOString();
-    const time = element("time", date ? iso.slice(0, 19).replace("T", " ") : iso.slice(11, 23));
-    time.title = value;
+    const local = localTime(value);
+    const time = element("time", date ? local.slice(0, 19) : local.slice(11));
+    time.title = local + " " + main.dataset.zoneLabel;
     time.dateTime = value;
     return time;
   };
@@ -322,7 +336,7 @@
     audit.append(element("b", states[info.mask_status] || info.mask_status, info.mask_status === "masked" ? "hit" : ""));
     if (info.mask_started_at) {
       const interval = element("span");
-      interval.append(stamp(info.mask_started_at), " – ", stamp(info.mask_finished_at), " UTC · ", info.mask_duration_ms < 1 ? "<0.001 秒" : `${(info.mask_duration_ms / 1000).toFixed(3)} 秒`);
+      interval.append(stamp(info.mask_started_at), " – ", stamp(info.mask_finished_at), " " + main.dataset.zoneLabel + " · ", info.mask_duration_ms < 1 ? "<0.001 秒" : `${(info.mask_duration_ms / 1000).toFixed(3)} 秒`);
       audit.append(interval);
     }
     if (info.warnings) audit.append(element("span", `提醒 ${Object.values(info.warnings).reduce((n, value) => n + value, 0)} 处`));
@@ -382,8 +396,8 @@
     const status = info.result !== "completed" ? (info.result === "incomplete" ? "未完成" : "失败") : ({masked:"已脱敏",warned:"提醒",bypassed:"透传"}[info.mask_status] || "完成");
     const summary = element("span", `输入 +${info.input_count - info.prefix} · 输出 ${info.output_count}`, "counts");
     summary.title = `新增输入 ${info.input_count - info.prefix} 项，输出 ${info.output_count} 项`;
-    const time = stamp(info.received_at);
-    time.replaceChildren(element("span", info.received_at.slice(0, 10) + " ", "day"), info.received_at.slice(11, 19));
+    const time = stamp(info.received_at, true);
+    time.replaceChildren(element("span", time.textContent.slice(0, 11), "day"), time.textContent.slice(11));
     inspect.append(time, turn, model, summary, element("span", actionName(info.request_kind), "type"), element("span", status, info.result !== "completed" ? "issue" : info.mask_status === "masked" ? "hit" : ""), element("span", "详情", "entry-action"));
     const rollout = sessionButton("导出到这条", () => confirmAction("rollout", group.request_id));
     rollout.dataset.rollout = group.request_id;
@@ -547,13 +561,14 @@
   const openKeyForm = (item) => {
     keyForm.reset();
     keyForm.dataset.quota = String(item?.tokenQuota ?? 0);
-    document.querySelector("#key-title").textContent = item ? "Key 设置" : "添加 Key";
+    keyForm.dataset.resetDay = String(item?.tokenResetDay ?? 1);
+    document.querySelector("#key-title").textContent = item ? "编辑 Key" : "添加 Key";
     keyForm.elements.namedItem("id").value = item?.id ?? "";
     keyInput.type = item ? "text" : "password";
     keyInput.readOnly = Boolean(item);
     keyInput.value = item?.maskedKey ?? "";
     if (item) {
-      for (const name of ["label", "rpm", "concurrency", "tokenQuota"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+      for (const name of ["label", "rpm", "concurrency", "tokenQuota", "tokenResetDay"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
       statusInput.value = keyState(item);
     }
     keyEditStatus.textContent = ""; keyModal.showModal();
@@ -570,22 +585,32 @@
     topUpForm.reset();
     topUpForm.dataset.keyId = item.id;
     document.querySelector("#top-up-key").textContent = [item.label, item.maskedKey].filter(Boolean).join(" · ");
-    document.querySelector("#top-up-current").textContent = "已用 " + tokenCount(item.tokensUsed) + " / " + tokenCount(item.tokenQuota) + " Token";
-    topUpAmount.max = String(Number.MAX_SAFE_INTEGER - item.tokenQuota);
+    document.querySelector("#top-up-current").textContent = "已用 " + tokenCount(item.tokensUsed) + " / " + tokenCount(item.tokenLimit) + " Token · " + localTime(item.nextResetAt).slice(0, 16) + " 到期（" + main.dataset.zoneLabel + "）";
+    topUpAmount.max = String(Number.MAX_SAFE_INTEGER - item.tokenLimit);
     topUpBalance.value = ""; topUpStatus.textContent = "";
     topUpModal.showModal(); topUpAmount.focus();
   };
   topUpAmount.addEventListener("input", () => {
     const item = keyItems.get(topUpForm.dataset.keyId);
     if (!item || !topUpAmount.validity.valid) { topUpBalance.value = ""; return; }
-    const remaining = item.tokenQuota + topUpAmount.valueAsNumber - item.tokensUsed;
+    const remaining = item.tokenLimit + topUpAmount.valueAsNumber - item.tokensUsed;
     topUpBalance.value = "追加后剩余 " + tokenCount(Math.max(0, remaining)) + " Token";
   });
+  const deleteForm = document.querySelector("#delete-key-form");
+  const deleteStatus = document.querySelector("#delete-key-status");
   keyRows.addEventListener("click", (event) => {
     const button = event.target.closest("[data-edit-key]");
     if (button) openKeyForm(keyItems.get(button.dataset.editKey));
     const topUp = event.target.closest("[data-top-up]");
     if (topUp) openTopUp(keyItems.get(topUp.dataset.topUp));
+    const remove = event.target.closest("[data-delete-key]");
+    if (remove) {
+      const item = keyItems.get(remove.dataset.deleteKey);
+      deleteForm.dataset.keyId = item.id;
+      deleteStatus.textContent = "";
+      document.querySelector("#delete-key-target").textContent = [item.label, item.maskedKey].filter(Boolean).join(" · ");
+      document.querySelector("#delete-key-modal").showModal();
+    }
   });
   const saveKey = async (form, notice, settings) => {
     const button = form.querySelector('button[type="submit"]');
@@ -605,11 +630,16 @@
     if (input.id) settings.id = input.id;
     else settings.key = input.key.trim();
     if (!input.id || input.tokenQuota !== keyForm.dataset.quota) settings.tokenQuota = Number(input.tokenQuota);
+    if (!input.id || input.tokenResetDay !== keyForm.dataset.resetDay) settings.tokenResetDay = Number(input.tokenResetDay);
     void saveKey(keyForm, keyEditStatus, settings);
   });
   topUpForm.addEventListener("submit", (event) => {
     event.preventDefault();
     void saveKey(topUpForm, topUpStatus, {id: topUpForm.dataset.keyId, addTokens: topUpAmount.valueAsNumber});
+  });
+  deleteForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveKey(deleteForm, deleteStatus, {id: deleteForm.dataset.keyId, delete: true});
   });
   updateControls(); schedule();
 })();

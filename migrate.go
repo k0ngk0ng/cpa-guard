@@ -20,6 +20,7 @@ func valuePointer[T any](value T) *T { return &value }
 func migratedConfig(cfg Config) unifiedConfig {
 	document := unifiedConfig{
 		Guard: guardSettings{
+			Timezone:   valuePointer(cfg.Timezone.String()),
 			ListenAddr: valuePointer(cfg.ListenAddr), UpstreamURL: valuePointer(cfg.Upstream.String()),
 			MaxBodyBytes: valuePointer(cfg.MaxBodyBytes), MemoryBodyBytes: valuePointer(cfg.MemoryBodyBytes),
 			MaxInflight: valuePointer(cfg.MaxInflight), ConnectTimeout: valuePointer(cfg.ConnectTimeout.Milliseconds()),

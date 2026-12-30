@@ -90,6 +90,7 @@ type Config struct {
 	MaskAdmin              *mask.Service
 	KeyControls            *mask.KeyControls
 	KeyStateFile           string
+	Timezone               *time.Location
 	ModelACL               modelACL
 	ModelRules             modelRules
 	RetryKeys              map[string]bool
@@ -98,6 +99,11 @@ type Config struct {
 type configValues func(string) string
 
 func loadProxyConfig(values configValues) (Config, error) {
+	zone := values.stringValue("GUARD_TIMEZONE", mask.DefaultTimezone)
+	location, err := time.LoadLocation(zone)
+	if err != nil || zone == "Local" {
+		return Config{}, fmt.Errorf("invalid guard timezone, use an IANA time zone name")
+	}
 	upstreamText := values.stringValue("UPSTREAM_URL", defaultUpstreamURL)
 	upstream, err := url.Parse(upstreamText)
 	if err != nil || upstream.Scheme == "" || upstream.Host == "" {
@@ -207,6 +213,7 @@ func loadProxyConfig(values configValues) (Config, error) {
 		BodyDir:                values.stringValue("BODY_DIR", os.TempDir()),
 		Debug:                  values.boolValue("DEBUG", false),
 		KeyStateFile:           values.stringValue("GUARD_KEY_STATE_FILE", "state/keys.toml"),
+		Timezone:               location,
 		StreamRetryBufferBytes: streamRetryBuffer,
 		Retry429Enabled:        values.boolValue("RETRY_429_ENABLED", true),
 		RetryStatuses:          statuses,
@@ -716,7 +723,7 @@ func newProxy(cfg Config) *Proxy {
 		proxy.journal.Archive = proxy.archive
 	}
 	if proxy.cfg.KeyControls == nil {
-		proxy.cfg.KeyControls, _ = mask.LoadKeyControls("")
+		proxy.cfg.KeyControls, _ = mask.LoadKeyControls("", cfg.Timezone, false)
 	}
 	for key := range cfg.ModelACL {
 		proxy.cfg.KeyControls.Remember(key, maskAPIKey(key))
@@ -1229,4 +1236,5 @@ func main() {
 	defer cancel()
 	_ = server.Shutdown(ctx)
 	proxy.archive.Close()
+	proxy.cfg.KeyControls.Close()
 }

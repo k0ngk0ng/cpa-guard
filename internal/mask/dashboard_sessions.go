@@ -96,7 +96,7 @@ const sessionLayout = `
 <p id="session-status" class="feed-status" role="status"></p>
 <div id="session-index">
 <div class="session-title"><h2>Codex 会话</h2><button type="button" id="session-refresh">刷新</button></div>
-<div class="session-list"><div class="session-row"><span>会话</span><span>Key</span><span>请求</span><span>消息</span><span>脱敏请求</span><span>最近活动（UTC）</span></div><div id="session-rows"></div></div>
+<div class="session-list"><div class="session-row"><span>会话</span><span>Key</span><span>请求</span><span>消息</span><span>脱敏请求</span><span>最近活动（{{zoneLabel}}）</span></div><div id="session-rows"></div></div>
 <div class="session-page" id="session-index-page"></div>
 </div>
 <div id="session-detail" hidden>

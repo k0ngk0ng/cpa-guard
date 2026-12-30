@@ -22,6 +22,9 @@ type keyItem struct {
 	Enabled, Locked        bool
 	RPM, Concurrency       int
 	TokenQuota, TokensUsed int64
+	TokenTopUp, TokenLimit int64
+	TokenResetDay          int
+	NextResetAt            time.Time
 	TokensRemaining        *int64
 }
 

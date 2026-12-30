@@ -1,4 +1,5 @@
 [guard]
+timezone = "Asia/Shanghai"
 app_port = 8217
 upstream_url = "http://127.0.0.1:8317"
 max_body_bytes = 134217728

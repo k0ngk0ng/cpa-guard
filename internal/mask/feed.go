@@ -51,7 +51,7 @@ func (g *processor) dashboardData(w http.ResponseWriter, r *http.Request) {
 	}
 	view := g.audit.view("", request.Page, request.PageSize, request.Filter)
 	var rows, stats, focus bytes.Buffer
-	if dashboardPage.ExecuteTemplate(&rows, "guard-rows", view) != nil || dashboardPage.ExecuteTemplate(&stats, "guard-stats", view) != nil {
+	if g.audit.page.ExecuteTemplate(&rows, "guard-rows", view) != nil || g.audit.page.ExecuteTemplate(&stats, "guard-stats", view) != nil {
 		http.Error(w, "unable to render request data", http.StatusInternalServerError)
 		return
 	}
@@ -66,7 +66,7 @@ func (g *processor) dashboardData(w http.ResponseWriter, r *http.Request) {
 		response.FocusExpired = index < 0
 		if !response.FocusExpired {
 			view.Rows = view.Rows[index : index+1]
-			if dashboardPage.ExecuteTemplate(&focus, "guard-rows", view) != nil {
+			if g.audit.page.ExecuteTemplate(&focus, "guard-rows", view) != nil {
 				http.Error(w, "unable to render request detail", http.StatusInternalServerError)
 				return
 			}

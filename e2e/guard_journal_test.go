@@ -120,9 +120,11 @@ func TestGuardTimingRecordsActualRequestBoundaries(t *testing.T) {
 			t.Fatal("missing measured mask duration")
 		}
 		received, err := time.Parse(time.RFC3339Nano, row["received_at"].(string))
-		if err != nil || !strings.Contains(page, received.UTC().Format("01-02 15:04:05")) {
-			t.Fatal("summary timezone differs from recorded UTC timestamp")
+		local := received.In(time.FixedZone("UTC+8", 8*3600))
+		if err != nil || !strings.HasSuffix(row["received_at"].(string), "Z") || !strings.Contains(page, local.Format("01-02 15:04:05")) {
+			t.Fatal("dashboard must display the recorded UTC timestamp in Shanghai time")
 		}
+		check(t, html.UnescapeString(page), "收到请求（UTC+8）", "请求时间线 · UTC+8", "提交（UTC+8）", local.Format("15:04:05.000"), local.Format(time.RFC3339Nano))
 		attempts, _ := row["upstream_attempts"].([]any)
 		if len(attempts) != 1 || attempts[0].(map[string]any)["request_id"] != cpaRequestOne {
 			t.Fatal("timing record lost upstream correlation")
@@ -131,6 +133,29 @@ func TestGuardTimingRecordsActualRequestBoundaries(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("guard request completion log missing")
+	}
+}
+
+func TestGuardDashboardTimezone(t *testing.T) {
+	f := startUnified(t, "[guard]\ntimezone='Asia/Kathmandu'\n"+quotaAdmin, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{}`)
+	}, "GUARD_TIMEZONE=UTC")
+	before := time.Now()
+	if n, _ := ask(t, f, "hello", quotaKey); n != 200 {
+		t.Fatal(n)
+	}
+	after := time.Now()
+	page := html.UnescapeString(adminQuery(t, f, ""))
+	check(t, page, `data-timezone="Asia/Kathmandu"`, "收到请求（Asia/Kathmandu）")
+	_, feed := guardFeed(t, f, `{"pageSize":1}`, true)
+	for _, body := range []string{page, html.UnescapeString(feed.RowsHTML)} {
+		shown := false
+		for at := before.Truncate(time.Second); !at.After(after); at = at.Add(time.Second) {
+			shown = shown || strings.Contains(body, at.UTC().Add(345*time.Minute).Format("01-02 15:04:05"))
+		}
+		if !shown || !strings.Contains(body, "+05:45") {
+			t.Fatal("wrong display time in initial or refreshed request list")
+		}
 	}
 }
 

@@ -300,6 +300,8 @@ seed = "short"`, true},
 		{"duration-overflow", "[retry]\nmax_elapsed_ms=9223372036854775807", false},
 		{"non-finite", "[retry]\nbackoff_jitter=nan", false},
 		{"negative", "[guard]\nmax_body_bytes=-1", false},
+		{"timezone", "[guard]\ntimezone='America/New_York'", true},
+		{"invalid timezone", "[guard]\ntimezone='Unknown/Nowhere'", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
