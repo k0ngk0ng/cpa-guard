@@ -140,7 +140,16 @@
   const keyInput = keyForm.elements.namedItem("key");
   const statusInput = keyForm.elements.namedItem("status");
   const statusLabels = Object.fromEntries(Array.from(statusInput.options, option => [option.value, option.text]));
+  statusLabels.exhausted = "额度耗尽";
+  statusLabels.error = "用量保存失败";
   const keyState = item => item.locked ? "locked" : item.enabled ? "enabled" : "disabled";
+  const keyDisplayState = item => {
+    const status = keyState(item);
+    if (status !== "enabled") return status;
+    if (item.usageError) return "error";
+    return item.tokensRemaining === 0 ? "exhausted" : status;
+  };
+  const tokenCount = value => value.toLocaleString("zh-CN");
   const keyStatus = document.querySelector("#key-status");
   const keyEditStatus = document.querySelector("#key-edit-status");
   const keyItems = new Map();
@@ -154,18 +163,30 @@
       for (const item of data.items) {
         keyItems.set(item.id, item);
         const row = document.createElement("tr"); row.dataset.keyId = item.id;
-        row.dataset.status = keyState(item);
-        for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active]) {
+        row.dataset.status = keyDisplayState(item);
+        const used = tokenCount(item.tokensUsed);
+        const quota = item.tokenQuota ? used + " / " + tokenCount(item.tokenQuota) : "不限";
+        const remaining = item.tokenQuota ? tokenCount(item.tokensRemaining) : "—";
+        for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active, quota, remaining]) {
           const cell = row.insertCell(); cell.textContent = String(text);
           if (cell.cellIndex >= 3) cell.dataset.label = keyHeaders[cell.cellIndex].textContent;
         }
-        const cell = document.createElement("td"); const button = document.createElement("button");
-        button.type = "button"; button.dataset.editKey = item.id; button.textContent = "设置"; cell.append(button); row.append(cell); content.append(row);
+        const actions = element("div", "", "key-actions");
+        if (item.tokenQuota) {
+          const progress = document.createElement("progress");
+          progress.max = item.tokenQuota; progress.value = item.tokensUsed;
+          progress.setAttribute("aria-label", "Token 已用比例"); row.cells[6].append(progress);
+          const topUp = element("button", "追加");
+          topUp.type = "button"; topUp.dataset.topUp = item.id; actions.append(topUp);
+        }
+        const button = element("button", "设置");
+        button.type = "button"; button.dataset.editKey = item.id; actions.append(button);
+        row.insertCell().append(actions); content.append(row);
       }
       if (!data.items.length) {
         const row = element("tr", "", "empty");
         const cell = element("td", "暂无 Key");
-        cell.colSpan = 7; row.append(cell); content.append(row);
+        cell.colSpan = keyHeaders.length; row.append(cell); content.append(row);
       }
       keyRows.replaceChildren(content); keyStatus.textContent = ""; addKey.disabled = false;
     } catch (error) { keyStatus.textContent = error.message || "无法读取 Key 设置"; }
@@ -525,13 +546,14 @@
 
   const openKeyForm = (item) => {
     keyForm.reset();
+    keyForm.dataset.quota = String(item?.tokenQuota ?? 0);
     document.querySelector("#key-title").textContent = item ? "Key 设置" : "添加 Key";
     keyForm.elements.namedItem("id").value = item?.id ?? "";
     keyInput.type = item ? "text" : "password";
     keyInput.readOnly = Boolean(item);
     keyInput.value = item?.maskedKey ?? "";
     if (item) {
-      for (const name of ["label", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+      for (const name of ["label", "rpm", "concurrency", "tokenQuota"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
       statusInput.value = keyState(item);
     }
     keyEditStatus.textContent = ""; keyModal.showModal();
@@ -539,23 +561,55 @@
   };
   addKey.addEventListener("click", () => openKeyForm());
   keyModal.addEventListener("close", () => { keyInput.value = ""; });
+  const topUpModal = document.querySelector("#top-up-modal");
+  const topUpForm = document.querySelector("#top-up-form");
+  const topUpStatus = document.querySelector("#top-up-status");
+  const topUpAmount = topUpForm.elements.namedItem("addTokens");
+  const topUpBalance = document.querySelector("#top-up-balance");
+  const openTopUp = item => {
+    topUpForm.reset();
+    topUpForm.dataset.keyId = item.id;
+    document.querySelector("#top-up-key").textContent = [item.label, item.maskedKey].filter(Boolean).join(" · ");
+    document.querySelector("#top-up-current").textContent = "已用 " + tokenCount(item.tokensUsed) + " / " + tokenCount(item.tokenQuota) + " Token";
+    topUpAmount.max = String(Number.MAX_SAFE_INTEGER - item.tokenQuota);
+    topUpBalance.value = ""; topUpStatus.textContent = "";
+    topUpModal.showModal(); topUpAmount.focus();
+  };
+  topUpAmount.addEventListener("input", () => {
+    const item = keyItems.get(topUpForm.dataset.keyId);
+    if (!item || !topUpAmount.validity.valid) { topUpBalance.value = ""; return; }
+    const remaining = item.tokenQuota + topUpAmount.valueAsNumber - item.tokensUsed;
+    topUpBalance.value = "追加后剩余 " + tokenCount(Math.max(0, remaining)) + " Token";
+  });
   keyRows.addEventListener("click", (event) => {
     const button = event.target.closest("[data-edit-key]");
     if (button) openKeyForm(keyItems.get(button.dataset.editKey));
+    const topUp = event.target.closest("[data-top-up]");
+    if (topUp) openTopUp(keyItems.get(topUp.dataset.topUp));
   });
-  keyForm.addEventListener("submit", async (event) => {
+  const saveKey = async (form, notice, settings) => {
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(settings)});
+      if (!response.ok) throw new Error(await response.text());
+      form.closest("dialog").close(); await loadKeys();
+    } catch (error) { notice.textContent = error.message || "保存失败，请刷新后检查额度"; }
+    finally { button.disabled = false; }
+  };
+  keyForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const input = Object.fromEntries(new FormData(keyForm));
     const settings = {label: input.label, enabled: input.status !== "disabled", locked: input.status === "locked", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
     if (input.id) settings.id = input.id;
     else settings.key = input.key.trim();
-    const button = keyForm.querySelector('button[type="submit"]'); button.disabled = true;
-    try {
-      const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(settings)});
-      if (!response.ok) throw new Error(await response.text());
-      keyModal.close(); await loadKeys();
-    } catch (error) { keyEditStatus.textContent = error.message || "保存失败，原设置继续生效"; }
-    finally { button.disabled = false; }
+    if (!input.id || input.tokenQuota !== keyForm.dataset.quota) settings.tokenQuota = Number(input.tokenQuota);
+    void saveKey(keyForm, keyEditStatus, settings);
+  });
+  topUpForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveKey(topUpForm, topUpStatus, {id: topUpForm.dataset.keyId, addTokens: topUpAmount.valueAsNumber});
   });
   updateControls(); schedule();
 })();

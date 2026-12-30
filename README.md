@@ -8,7 +8,11 @@ Ingress → cpa-guard:8217 → CLIProxyAPI:8317 → OpenAI
 
 Sign in at `/guard/` with the configured Mask administrator password, even when masking is disabled. The dashboard lists total duration, upstream duration and response header wait in seconds. Open a request to see each attempt, the timeline, transfer outcome and upstream usage links. The login form replaces HTTP Basic authentication. Sessions expire after 12 hours. Masked originals stay hidden until an authenticated administrator clicks the eye button. [Request journal and timing](docs/masking.md#查看-guard-请求记录)
 
-Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
+The version next to **Guard** identifies the process serving the dashboard. Run `cpa-guard --version` to check a binary without loading its configuration. Release builds use the published tag. Local builds fall back to Go build metadata or `dev`. A `+dirty` suffix indicates local changes at build time.
+
+Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, token quota, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
+
+Set **Token 总额度** to a positive cumulative allowance per key. **追加** increases the allowance without clearing usage. Zero means unlimited. Once the reported usage reaches the allowance, Guard rejects new requests and WebSocket turns with a generic `429`. In-flight requests can finish and exceed the allowance. Responses without usable upstream counts incur no deduction. Back up `state/keys.toml` and `state/keys.toml.usage/` together. [Counting rules and recovery](docs/masking.md#token-额度)
 
 Select **锁定（429）** when adding or editing a key to reject all new proxy requests for that key locally. The lock survives restarts. New WebSocket handshakes receive HTTP `429` and new messages on existing connections receive an error event with status `429`. Select **启用** to resume access with the existing RPM and concurrency limits. **禁用（403）** retains the previous disabled behavior.
 
@@ -175,6 +179,7 @@ configured, is checked first and can reject a request before any attempt.
 ```bash
 make lint
 make test
+make test-token-quota
 make test-sessions
 make model
 make test-model-race
@@ -216,6 +221,9 @@ including when an existing deployment explicitly configures only 50x statuses.
 The retry-key policy, attempt/elapsed budgets, and `Retry-After` handling
 (including `RETRY_AFTER_CAP_MS`) still apply. This switch controls HTTP 429 only;
 it does not classify rate-limit errors embedded in HTTP 200 SSE payloads.
+After retries, Guard replaces the upstream HTTP 429 response body and headers with
+the same generic error used for local limits. Clients receive `Too Many Requests`
+without a reason or `Retry-After`. Administrators can check the request journal.
 
 ### Transient errors inside HTTP 200 streams
 

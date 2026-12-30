@@ -22,6 +22,7 @@ header{border-bottom:1px solid var(--line);padding-bottom:14px}
 header>:first-child,.page-footer span{margin-right:auto}
 h1,h2,h3,p,dl,dd{margin:0}
 h1{font-size:1.5rem}
+#guard-version{display:inline-block;max-width:100%;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 h2{font-size:1.15rem}
 h3{font-size:.98rem;margin-bottom:8px}
 small,time,dt,.feed-status,.paused,.meta p,.page-footer{color:var(--soft)}
@@ -115,14 +116,26 @@ dialog header{margin-bottom:16px}
 .eye svg{width:16px;height:16px}
 .original code{white-space:pre-wrap}
 #add-key{margin-left:auto}
-#add-key,#key-form button[type="submit"]{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+#add-key,.key-form button[type="submit"]{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
 .key-table td:nth-child(2){overflow-wrap:anywhere}
-.key-table tr[data-status="locked"] td:nth-child(3){color:var(--warn);font-weight:600}
+.key-table tr:is([data-status="locked"],[data-status="exhausted"],[data-status="error"]) td:nth-child(3){color:var(--warn);font-weight:600}
+.key-table td:nth-child(n+4){font-variant-numeric:tabular-nums}
+.key-table td:nth-child(7){overflow-wrap:anywhere}
+.key-table progress{display:block;width:100%;height:5px;margin-top:4px;accent-color:var(--accent)}
+.key-table [data-status="exhausted"] progress{accent-color:var(--warn)}
+.key-actions{display:flex;gap:6px;justify-content:flex-end}
+.key-actions button{white-space:nowrap}
+.key-actions button[data-top-up]{color:var(--accent)}
 #key-modal{width:min(640px,calc(100vw - 24px))}
+#top-up-modal{width:min(420px,calc(100vw - 24px))}
+#top-up-modal p{overflow-wrap:anywhere}
+#top-up-form{margin-top:14px;grid-template-columns:1fr auto}
+#top-up-balance{grid-column:1/-1;font-variant-numeric:tabular-nums}
 .key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .key-form label{display:flex;flex-direction:column;gap:5px}
 .key-form input{min-width:0}
 .key-form button{align-self:end}
+#key-form button{grid-column:1/-1}
 @media(max-width:1090px){
 .request-table,.request-table tbody{display:block}
 .request-table thead,.correlation thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -174,14 +187,16 @@ dialog header{gap:6px}
 .key-form{grid-template-columns:1fr}
 .key-table,.key-table tbody,.key-table .empty,.key-table .empty td{display:block}
 .key-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-.key-table tr[data-key-id]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;align-items:center;gap:2px 10px;padding:12px}
+.key-table tr[data-key-id]{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;gap:2px 8px;padding:12px}
 .key-table tr[data-key-id]+tr{border-top:1px solid var(--line)}
-.key-table tr[data-key-id] td{padding:0;border:0}
-.key-table td:first-child{grid-column:1/3;font-weight:600}
-.key-table td:nth-child(2){grid-column:1/3;color:var(--soft)}
-.key-table td:nth-child(3){grid-column:3;grid-row:1/3}
-.key-table td:last-child{grid-column:4;grid-row:1/3}
-.key-table td:nth-child(6){grid-column:3/5}
+.key-table tr[data-key-id] td{padding:0;border:0;min-width:0;overflow-wrap:anywhere}
+.key-table td:first-child{grid-column:1/4;font-weight:600}
+.key-table td:nth-child(2){grid-column:1/4;color:var(--soft)}
+.key-table td:nth-child(3){grid-column:4/6;grid-row:1/3}
+.key-table td:last-child{grid-column:6;grid-row:1/3}
+.key-table td[data-label]{grid-column:span 2;align-self:start}
+.key-table td:nth-child(7){grid-column:span 4}
+.key-actions{flex-direction:column;align-items:end}
 .key-table td[data-label]:before{display:block;content:attr(data-label);margin-top:6px;color:var(--soft);font-size:.8rem}
 .matches th,.matches td{padding:6px 3px;font-size:.8rem;overflow-wrap:anywhere}
 .matches code{font-size:.8rem}
@@ -192,7 +207,7 @@ dialog header{gap:6px}
 }
 ` + sessionStyles + `</style></head>
 <body><main data-refresh="{{.Refresh}}" data-page="{{.Page}}" data-pages="{{.Pages}}" data-page-size="{{.PageSize}}" data-total="{{.Total}}" data-revealed="{{.Revealed}}">
-<header><div><h1>Guard</h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
+<header><div><h1>Guard <small id="guard-version">{{.Version}}</small></h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
 <div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button><button type="button" id="add-key" hidden disabled>添加 Key</button></div>
@@ -211,7 +226,7 @@ dialog header{gap:6px}
 </section>
 {{if .Recording}}` + sessionLayout + `{{end}}
 <section id="keys-view" hidden><p class="feed-status" id="key-status" role="status"></p>
-<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th></th></tr></thead>
+<div class="table-wrap"><table class="key-table"><thead><tr><th>Key</th><th>名称</th><th>状态</th><th>RPM</th><th>并发上限</th><th>当前并发</th><th>Token 已用 / 总额</th><th>剩余 Token</th><th></th></tr></thead>
 <tbody id="key-rows"></tbody></table></div>
 </section>
 <form id="reveal-values" method="post" action="/guard/"><input type="hidden" name="filter" value="{{.Filter}}"><input type="hidden" name="page" value="{{.Page}}"><input type="hidden" name="page_size" value="{{.PageSize}}"><input type="hidden" name="refresh" value="{{.Refresh}}"></form>
@@ -224,8 +239,16 @@ dialog header{gap:6px}
 <label>Key<input name="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="粘贴完整的 API Key" required></label>
 <label>名称<input name="label" maxlength="64"></label>
 <label>状态<select name="status"><option value="enabled">启用</option><option value="locked">锁定（429）</option><option value="disabled">禁用（403）</option></select></label>
+<label>Token 总额度（0 为不限）<input name="tokenQuota" type="number" inputmode="numeric" min="0" max="9007199254740991" value="0" required></label>
 <label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" value="0" required></label>
 <label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" value="0" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
+<dialog id="top-up-modal" aria-labelledby="top-up-title">
+<header><h2 id="top-up-title">追加 Token</h2><button type="button" data-close="top-up-modal">关闭</button></header>
+<p id="top-up-key"></p><small id="top-up-current"></small>
+<form id="top-up-form" class="key-form" method="post" action="/guard/keys">
+<label>追加数量<input name="addTokens" type="number" inputmode="numeric" min="1" required></label>
+<button type="submit">确认追加</button><output id="top-up-balance"></output>
+</form><p class="feed-status" id="top-up-status" role="status"></p></dialog>
 </main></body></html>
 {{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`
 
@@ -251,6 +274,8 @@ const dashboardRows = `
 {{if or .RequestedModel .RejectionReason (ge .Status 400)}}<span class="requested-model"><small>请求模型</small>{{if .RequestedModel}}<code>{{.RequestedModel}}</code>{{else}}<small>未获取</small>{{end}}</span>{{end}}</div>
 <p>Guard 请求 <code>{{.RequestID}}</code>{{if .APIKey}} · Key {{.APIKey}}{{end}}{{if .RemoteIP}} · {{.RemoteIP}}{{end}}{{if .SessionID}} · <button type="button" data-session="{{.SessionID}}">查看会话</button>{{else if .SessionNote}} · Sessions · {{.SessionNote}}{{end}}</p>
 {{with .RejectionReason}}<div class="rejection"><strong>拒绝原因</strong>{{.}}</div>{{end}}
+{{if .TokensCharged}}<p>扣减 {{.TokensCharged}} Token</p>{{end}}
+{{if .UsageMissing}}<p>未获取 Token 用量，未扣减对应请求的额度。</p>{{end}}
 </div>
 {{template "timing" .}}
 {{template "attempts" .}}

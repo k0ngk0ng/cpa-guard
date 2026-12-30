@@ -44,6 +44,10 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(wire, "browser-metered") {
+			fmt.Fprint(w, `{"usage":{"total_tokens":12}}`)
+			return
+		}
 		fmt.Fprint(w, wire)
 	}, true, "[models.\"team/gpt-test-v2\"]\nallow_keys=[]\n")
 	config := settingsOf(t, f)
@@ -90,6 +94,11 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("click", `form[action="/guard/login"] button`)
 	run("wait", "#guard-rows")
 	run("set", "viewport", "1280", "900")
+	checkVersion := func() {
+		t.Helper()
+		run("eval", `{const version=document.querySelector('header #guard-version');if(!version?.innerText.trim()||!version.checkVisibility()||version.getBoundingClientRect().right>innerWidth||document.body.scrollWidth>innerWidth)throw Error('dashboard version missing or overflowing');}true`)
+	}
+	checkVersion()
 	run("eval", fmt.Sprintf(`if(document.body.textContent.includes(%q)||document.querySelectorAll('#guard-rows>tr[data-request-id]').length!==9)throw Error('all-request table missing');true`, original))
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-table-desktop.png"))
 	run("select", `select[name="refresh"]`, "0")
@@ -121,6 +130,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-detail-mobile.png"))
 	run("click", `button[data-close="request-modal"]`)
 	run("click", `button[data-view="keys"]`)
+	checkVersion()
 	run("wait", `#key-rows button[data-edit-key]`)
 	run("click", `#key-rows button[data-edit-key]`)
 	run("wait", `#key-modal[open]`)
@@ -155,11 +165,12 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	const addedKey = "sk-pending-browser-6293"
 	run("click", "#add-key")
 	run("wait", `#key-modal[open] input[name="key"][type="password"]`)
-	run("eval", `{const fields=document.querySelector('#key-form').elements;if(fields.key.value||fields.label.value||fields.status.value!=='enabled'||fields.rpm.value!=='0'||fields.concurrency.value!=='0')throw Error('new key inherited previous settings');}true`)
+	run("eval", `{const fields=document.querySelector('#key-form').elements;if(fields.key.value||fields.label.value||fields.status.value!=='enabled'||fields.rpm.value!=='0'||fields.concurrency.value!=='0'||fields.tokenQuota.value!=='0')throw Error('new key inherited previous settings');}true`)
 	run("fill", `#key-form input[name="key"]`, addedKey)
 	run("fill", `#key-form input[name="label"]`, "研发组")
 	run("select", `#key-form select[name="status"]`, "locked")
 	run("fill", `#key-form input[name="rpm"]`, "30")
+	run("fill", `#key-form input[name="tokenQuota"]`, "12")
 	run("set", "viewport", "390", "844")
 	run("eval", `const dialog=document.querySelector('#key-modal');if(dialog.scrollWidth>dialog.clientWidth)throw Error('add key overflow');true`)
 	run("screenshot", filepath.Join(artifacts, "guard-add-key-mobile.png"))
@@ -176,11 +187,36 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("wait", "--fn", `document.querySelector('#key-edit-status').innerText.includes('已存在')`)
 	run("click", `button[data-close="key-modal"]`)
 	run("click", `#key-rows [data-status="locked"] button[data-edit-key]`)
-	run("eval", `{const fields=document.querySelector('#key-form').elements;if(!fields.key.readOnly||fields.key.value!=='sk-p****6293'||fields.rpm.value!=='30'||fields.status.value!=='locked')throw Error('added key not editable by masked identity');}true`)
+	run("eval", `{const fields=document.querySelector('#key-form').elements;if(!fields.key.readOnly||fields.key.value!=='sk-p****6293'||fields.rpm.value!=='30'||fields.tokenQuota.value!=='12'||fields.status.value!=='locked')throw Error('added key not editable by masked identity');}true`)
 	run("click", `button[data-close="key-modal"]`)
 	if n, _ := ask(t, f, "first request", addedKey); n != 429 {
 		t.Fatal("added key was not locked before first request", n)
 	}
+	run("click", `#key-rows [data-status="locked"] button[data-edit-key]`)
+	run("select", `#key-form select[name="status"]`, "enabled")
+	run("click", `#key-form button[type="submit"]`)
+	run("wait", "--fn", `!document.querySelector('#key-modal').open&&!document.querySelector('#key-rows [data-status="locked"]')`)
+	for _, want := range []int{200, 429} {
+		if n, _ := ask(t, f, "browser-metered", addedKey); n != want {
+			t.Fatal("dashboard quota not enforced", n)
+		}
+	}
+	run("click", `button[data-view="keys"]`)
+	run("wait", `#key-rows [data-status="exhausted"] button[data-top-up]`)
+	run("eval", `if(!document.querySelector('#key-rows [data-status="exhausted"]').innerText.includes('额度耗尽'))throw Error('missing quota status');true`)
+	run("screenshot", "--full", filepath.Join(artifacts, "guard-token-quota.png"))
+	run("set", "viewport", "390", "844")
+	run("click", `#key-rows button[data-top-up]`)
+	run("fill", `#top-up-form input[name="addTokens"]`, "120")
+	run("screenshot", filepath.Join(artifacts, "guard-token-top-up.png"))
+	run("click", `#top-up-form button[type="submit"]`)
+	run("wait", "--fn", `!document.querySelector('#top-up-modal').open&&document.querySelector('#key-rows').innerText.includes('132')&&!document.querySelector('#key-rows [data-status="exhausted"]')`)
+	run("eval", `{const table=document.querySelector('#keys-view .table-wrap');if(table.scrollWidth>table.clientWidth||!table.querySelector('[data-top-up]').closest('tr').innerText.includes('120'))throw Error('remaining quota missing or overflowing');}true`)
+	run("screenshot", filepath.Join(artifacts, "guard-token-quota-mobile.png"))
+	if n, _ := ask(t, f, "browser-metered", addedKey); n != 200 {
+		t.Fatal("top-up did not restore access", n)
+	}
+	run("set", "viewport", "1280", "900")
 	run("click", `button[data-view="requests"]`)
 	run("select", `select[name="refresh"]`, "0")
 	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"model":"alias","input":"browser-cancel","stream":true}`))
@@ -251,7 +287,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("wait", `input[name="password"]`)
 	run("open", f.url+"/guard/")
 	run("wait", `input[name="password"]`)
-	if calls.Load() != 12 {
+	if calls.Load() != 14 {
 		t.Fatal("admin actions changed upstream delivery count", calls.Load())
 	}
 }

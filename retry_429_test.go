@@ -63,7 +63,7 @@ func TestRetry429HTTP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			status, wantBody := 429, "limited"
+			status, wantBody := 429, `{"error":{"message":"Too Many Requests","type":"cpa_guard_error"}}`
 			if tc.want == 2 {
 				status, wantBody = 200, "ok"
 			}

@@ -400,12 +400,21 @@ func TestToolArgumentsAndSchema(t *testing.T) {
 func TestUpstreamFailure(t *testing.T) {
 	f := start(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "3")
+		w.Header().Set("X-Error-Reason", "private upstream reason")
 		w.WriteHeader(429)
 		fmt.Fprint(w, "internal vendor-test-key")
 	})
-	code, out := send(t, f, "/v1/responses", `{"model":"alias","input":"hi"}`, "Authorization", "Bearer client-a-test")
-	if code != 429 || out != "internal vendor-test-key" {
-		t.Fatal(code, out)
+	req, _ := http.NewRequest("POST", f.url+"/v1/responses", strings.NewReader(`{"model":"alias","input":"hi"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer client-a-test")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != 429 || string(out) != genericLimitBody || res.Header.Get("X-Error-Reason") != "" || res.Header.Get("Retry-After") != "" || f.requests.Load() != 1 {
+		t.Fatal(res.StatusCode, string(out), err)
 	}
 }
 

@@ -322,7 +322,7 @@ func TestWebSocketKeyLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, out := readWebSocketFrame(t, reader)
-		if !bytes.Contains(out, []byte(`"status":429`)) || len(seen) != 0 {
+		if string(out) != genericLimitFrame || len(seen) != 0 {
 			t.Fatal("existing connection bypassed key lock", string(out))
 		}
 	}
@@ -336,6 +336,26 @@ func TestWebSocketKeyLock(t *testing.T) {
 	_, out := readWebSocketFrame(t, reader)
 	if !bytes.Contains(out, []byte("hello")) || len(seen) != 1 {
 		t.Fatal("existing connection stayed locked", string(out))
+	}
+}
+
+func TestWebSocketGenericUpstream429(t *testing.T) {
+	f := startGuard(t, func(w http.ResponseWriter, r *http.Request) {
+		websocket.Server{Handler: func(conn *websocket.Conn) {
+			websocket.Message.Send(conn, `{"type":"error","status":429,"error":{"message":"private upstream reason"}}`)
+			websocket.Message.Send(conn, `{"type":"response.output_text.delta","delta":"429"}`)
+		}}.ServeHTTP(w, r)
+	}, false, "")
+	conn, reader, res := openWebSocket(t, f, "/v1/responses", "socket-key", nil, nil)
+	defer conn.Close()
+	requireWebSocketUpgrade(t, res, 1)
+	_, out := readWebSocketFrame(t, reader)
+	if string(out) != genericLimitFrame {
+		t.Fatal("upstream reason exposed", string(out))
+	}
+	_, out = readWebSocketFrame(t, reader)
+	if string(out) != `{"type":"response.output_text.delta","delta":"429"}` {
+		t.Fatal("ordinary frame changed", string(out))
 	}
 }
 

@@ -158,6 +158,12 @@ func (record *RequestRecord) SetRejectionReason(reason string) {
 	record.mu.Unlock()
 }
 
+func (record *RequestRecord) MissingUsage() {
+	record.mu.Lock()
+	record.entry.UsageMissing = true
+	record.mu.Unlock()
+}
+
 var sessionNotes = map[session.Status]string{
 	session.Accepted:        "归档中",
 	session.KeyExcluded:     "Key 不在采集名单",
@@ -354,6 +360,12 @@ func (record *RequestRecord) LogFields() map[string]any {
 		"received_at": stamp(entry.Time), "upstream_submitted_at": stamp(entry.SubmittedAt), "upstream_response_at": stamp(entry.UpstreamResponseAt),
 		"response_started_at": stamp(entry.ReturnedAt), "response_completed_at": responseCompleted, "completed_at": stamp(entry.CompletedAt),
 		"duration_ms": milliseconds(entry.Duration), "mask_duration_ms": milliseconds(entry.MaskDuration), "masked": entry.Masked, "upstream_attempts": attempts,
+	}
+	if entry.TokensCharged > 0 {
+		fields["tokens_charged"] = entry.TokensCharged
+	}
+	if entry.UsageMissing {
+		fields["token_usage_missing"] = true
 	}
 	if !entry.SubmittedAt.IsZero() {
 		fields["before_upstream_ms"] = milliseconds(entry.SubmittedAt.Sub(entry.Time))

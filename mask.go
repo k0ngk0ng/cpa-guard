@@ -108,6 +108,7 @@ func (p *Proxy) prepareMask(w http.ResponseWriter, r *http.Request, body *spoole
 
 func runMaskCommand() (bool, error) {
 	flags := flag.NewFlagSet("cpa-guard", flag.ContinueOnError)
+	showVersion := flags.Bool("version", false, "print the cpa-guard version")
 	install := flags.String("install-model", "", "install verified AstrLink Guard files in this directory")
 	revision := flags.Bool("model-revision", false, "print the compatible AstrLink Guard revision")
 	check := flags.Bool("check-config", false, "validate configuration without starting the service")
@@ -117,13 +118,17 @@ func runMaskCommand() (bool, error) {
 		return true, err
 	}
 	commands := 0
-	for _, selected := range []bool{*revision, *install != "", *check, *health, *migrate != ""} {
+	for _, selected := range []bool{*showVersion, *revision, *install != "", *check, *health, *migrate != ""} {
 		if selected {
 			commands++
 		}
 	}
 	if flags.NArg() != 0 || commands > 1 {
 		return true, fmt.Errorf("invalid command arguments")
+	}
+	if *showVersion {
+		fmt.Println("cpa-guard", version)
+		return true, nil
 	}
 	if *health {
 		cfg, err := loadConfigMode(true)

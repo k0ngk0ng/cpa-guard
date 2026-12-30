@@ -3,13 +3,46 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"html"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestGuardDashboardVersion(t *testing.T) {
+	f := start(t, func(http.ResponseWriter, *http.Request) { t.Error("dashboard reached upstream") })
+	monitored(t, f)
+	logs, err := os.ReadFile(filepath.Join(filepath.Dir(f.logPath), "stdout.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startup := strings.Fields(string(logs))
+	if len(startup) < 3 || startup[0] != "cpa-guard" || startup[2] != "listening" {
+		t.Fatal("missing startup version")
+	}
+	version := startup[1]
+	if version[0] >= '0' && version[0] <= '9' {
+		version = "v" + version
+	}
+	login := guardRequest(t, f, "GET", "", "", nil, nil)
+	body, err := io.ReadAll(login.Body)
+	if err != nil || strings.Contains(string(body), `id="guard-version"`) {
+		t.Fatal("version should only appear after login", err)
+	}
+	page := html.UnescapeString(adminQuery(t, f, ""))
+	check(t, page, `id="guard-version">`+version+`</small>`)
+	cmd := exec.Command(os.Getenv("CPA_GUARD_TEST_BINARY"), "--version")
+	cmd.Env = append(os.Environ(), "CONFIG_FILE=missing-version-test.toml")
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "cpa-guard "+version {
+		t.Fatalf("version command disagrees with dashboard: %s %v", out, err)
+	}
+}
 
 func TestGuardDashboardIncludesAllRequestsAndMaskFilter(t *testing.T) {
 	f := startGuard(t, func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +143,7 @@ func TestGuardDashboardWorksWhenMaskIsDisabled(t *testing.T) {
 		t.Fatal(n)
 	}
 	page := adminQuery(t, f, "")
-	check(t, page, "未执行", "上游耗时")
+	check(t, page, "未执行", "上游耗时", `id="guard-version"`)
 	if strings.Count(page, `<tr data-request-id="`) != 1 || !strings.Contains(page, "共 1 条") {
 		t.Fatal("guard journal depends on masking being enabled")
 	}

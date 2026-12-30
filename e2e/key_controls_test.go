@@ -14,10 +14,15 @@ import (
 	"time"
 )
 
+const genericLimitBody = `{"error":{"message":"Too Many Requests","type":"cpa_guard_error"}}`
+const genericLimitFrame = `{"error":{"message":"Too Many Requests","type":"cpa_guard_error"},"status":429,"type":"error"}`
+
 type keyItem struct {
-	ID, MaskedKey, Label string
-	Enabled, Locked      bool
-	RPM, Concurrency     int
+	ID, MaskedKey, Label   string
+	Enabled, Locked        bool
+	RPM, Concurrency       int
+	TokenQuota, TokensUsed int64
+	TokensRemaining        *int64
 }
 
 func listedKeys(t *testing.T, f *fixture) ([]keyItem, string) {
@@ -105,7 +110,7 @@ func TestGuardKeyAddBeforeFirstRequest(t *testing.T) {
 	if n, _ := ask(t, f, "allowed", key); n != 200 {
 		t.Fatal("unlock failed", n)
 	}
-	if n, body := ask(t, f, "limited", key); n != 429 || !strings.Contains(body, "RPM") || f.requests.Load() != 1 {
+	if n, body := ask(t, f, "limited", key); n != 429 || body != genericLimitBody || f.requests.Load() != 1 {
 		t.Fatal("added key limits ignored", n)
 	}
 }
@@ -178,7 +183,7 @@ func TestGuardKeyLockUntilExplicitUnlock(t *testing.T) {
 		}
 		body, err := io.ReadAll(res.Body)
 		res.Body.Close()
-		if err != nil || res.StatusCode != 429 || res.Header.Get("Retry-After") != "" || res.Header.Get("X-Cpa-Guard-Attempts") != "" || !strings.Contains(string(body), "locked") || strings.Contains(string(body), key) {
+		if err != nil || res.StatusCode != 429 || res.Header.Get("Retry-After") != "" || res.Header.Get("X-Cpa-Guard-Attempts") != "" || string(body) != genericLimitBody {
 			t.Fatal("expected a permanent local 429", tc.path, res.StatusCode, string(body), err)
 		}
 	}
@@ -199,7 +204,7 @@ func TestGuardKeyLockUntilExplicitUnlock(t *testing.T) {
 	if n, _ := ask(t, f, "after unlock", key); n != 200 {
 		t.Fatal("lock consumed quota or did not lift", n)
 	}
-	if n, body := ask(t, f, "over quota", key); n != 429 || !strings.Contains(body, "RPM") || f.requests.Load() != 3 {
+	if n, body := ask(t, f, "over quota", key); n != 429 || body != genericLimitBody || f.requests.Load() != 3 {
 		t.Fatal("unlock lost the RPM policy", n, body)
 	}
 }
@@ -323,7 +328,7 @@ func TestGuardKeyConcurrencyReleasesAfterStream(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("stream never arrived")
 	}
-	if n, _ := ask(t, f, "hello", key); n != 429 {
+	if n, body := ask(t, f, "hello", key); n != 429 || body != genericLimitBody {
 		release()
 		t.Fatal("concurrency did not cover active stream", n)
 	}

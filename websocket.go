@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,11 +109,12 @@ func (p *Proxy) doWebSocketAttempt(incoming *http.Request, attempt int, deadline
 }
 
 type webSocketExchange struct {
-	keyID    string
-	policy   *modelPolicy
-	selected *mask.Request
-	mu       sync.RWMutex
-	latest   *mask.Exchange
+	keyID       string
+	policy      *modelPolicy
+	selected    *mask.Request
+	mu          sync.RWMutex
+	latest      *mask.Exchange
+	lastCharged string
 }
 
 type webSocketResult struct {
@@ -121,7 +123,8 @@ type webSocketResult struct {
 }
 
 func (exchange *webSocketExchange) prepare(p *Proxy, incoming *http.Request, header http.Header, data []byte) ([]byte, *httpError) {
-	if limit := p.cfg.KeyControls.CheckLock(exchange.keyID); limit != nil {
+	if limit := p.cfg.KeyControls.CheckAccess(exchange.keyID); limit != nil {
+		mask.RequestRecordFrom(incoming.Context()).SetRejectionReason(limit.AdminReason)
 		return nil, &httpError{Status: limit.Status, Message: limit.Message}
 	}
 	request := incoming.Clone(incoming.Context())
@@ -186,9 +189,53 @@ func (exchange *webSocketExchange) complete() {
 func writeWebSocketError(ctx context.Context, conn *websocket.Conn, err *httpError) error {
 	data, _ := json.Marshal(map[string]any{
 		"type": "error", "status": err.Status,
-		"error": map[string]string{"type": "cpa_guard_error", "message": err.Message},
+		"error": clientError(err.Status, err.Message),
 	})
 	return conn.Write(ctx, websocket.MessageText, data)
+}
+
+func webSocketRateLimited(data []byte) bool {
+	if !bytes.Contains(data, []byte("429")) {
+		return false
+	}
+	var event struct {
+		Type   string `json:"type"`
+		Status int    `json:"status"`
+	}
+	return json.Unmarshal(data, &event) == nil && event.Type == "error" && event.Status == http.StatusTooManyRequests
+}
+
+func (exchange *webSocketExchange) trackUsage(p *Proxy, r *http.Request, data []byte) {
+	if !bytes.Contains(data, []byte("usage")) && !bytes.Contains(data, []byte("response.completed")) {
+		return
+	}
+	counter := p.cfg.KeyControls.Counter(exchange.keyID)
+	if counter == nil {
+		return
+	}
+	var event usageEvent
+	if json.Unmarshal(data, &event) != nil {
+		return
+	}
+	switch event.Type {
+	case "response.completed", "response.incomplete", "response.done":
+	default:
+		return
+	}
+	id := event.Response.ID
+	if id == "" {
+		id = event.ID
+	}
+	if id != "" && id == exchange.lastCharged {
+		return
+	}
+	meter := tokenMeter{counter: counter, record: mask.RequestRecordFrom(r.Context())}
+	meter.observe(event)
+	if meter.charged > 0 {
+		exchange.lastCharged = id
+	} else {
+		meter.record.MissingUsage()
+	}
 }
 
 func closeWebSocketPeer(conn *websocket.Conn, err error) {
@@ -269,6 +316,13 @@ func (p *Proxy) forwardWebSocket(w http.ResponseWriter, r *http.Request, respons
 					}
 					return err
 				}
+				if webSocketRateLimited(data) {
+					if err := writeWebSocketError(ctx, downstream, &httpError{Status: http.StatusTooManyRequests}); err != nil {
+						return err
+					}
+					continue
+				}
+				exchange.trackUsage(p, r, data)
 				if restorer != nil && kind != previousKind {
 					frames, err := restorer.Finish()
 					if err != nil {

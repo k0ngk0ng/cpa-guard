@@ -95,7 +95,9 @@ func (s *Service) current() *processor {
 	return next
 }
 
-func (s *Service) Dashboard(w http.ResponseWriter, r *http.Request) { s.current().dashboard(w, r) }
+func (s *Service) Dashboard(w http.ResponseWriter, r *http.Request, version string) {
+	s.current().dashboard(w, r, version)
+}
 
 func (s *Service) BindJournal(journal *Journal) {
 	s.mu.Lock()

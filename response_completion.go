@@ -75,24 +75,29 @@ func (w *completionWriter) confirmed() bool {
 	if w == nil || w.disabled || !w.flushed {
 		return false
 	}
-	var body io.Reader = bytes.NewReader(w.wire.Bytes())
-	switch w.encoding {
+	body, err := decodeResponse(bytes.NewReader(w.wire.Bytes()), w.encoding)
+	if err != nil {
+		return false
+	}
+	defer body.Close()
+	return hasCompletedResponse(io.LimitReader(body, completionReadLimit))
+}
+
+func decodeResponse(body io.Reader, encoding string) (io.ReadCloser, error) {
+	switch encoding {
 	case "gzip":
-		reader, err := gzip.NewReader(body)
-		if err != nil {
-			return false
-		}
-		defer reader.Close()
-		body = reader
+		return gzip.NewReader(body)
 	case "zstd":
 		reader, err := zstd.NewReader(body, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(8<<20))
 		if err != nil {
-			return false
+			return nil, err
 		}
-		defer reader.Close()
-		body = reader
+		return reader.IOReadCloser(), nil
+	case "", "identity":
+		return io.NopCloser(body), nil
+	default:
+		return nil, http.ErrNotSupported
 	}
-	return hasCompletedResponse(io.LimitReader(body, completionReadLimit))
 }
 
 func hasCompletedResponse(body io.Reader) bool {

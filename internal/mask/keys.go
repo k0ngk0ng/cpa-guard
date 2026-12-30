@@ -30,6 +30,8 @@ type KeyRule struct {
 	Locked      bool   `json:"locked" toml:"locked,omitempty"`
 	RPM         int    `json:"rpm" toml:"rpm"`
 	Concurrency int    `json:"concurrency" toml:"concurrency"`
+	TokenQuota  int64  `json:"tokenQuota" toml:"token_quota,omitempty"`
+	counter     *TokenCounter
 }
 
 type keyBucket struct {
@@ -53,12 +55,14 @@ type KeyControls struct {
 type KeyLimit struct {
 	Status                        int
 	Message, Outcome, AdminReason string
-	RetryAfter                    int
 }
 type keyView struct {
 	ID string `json:"id"`
 	KeyRule
-	Active int `json:"active"`
+	Active          int    `json:"active"`
+	TokensUsed      int64  `json:"tokensUsed"`
+	TokensRemaining *int64 `json:"tokensRemaining"`
+	UsageError      bool   `json:"usageError,omitempty"`
 }
 
 func KeyID(key string) string {
@@ -110,6 +114,10 @@ func LoadKeyControls(path string) (*KeyControls, error) {
 		if !validKeyRule(id, rule) {
 			return nil, errors.New("invalid guard key state")
 		}
+		rule.counter, err = control.loadCounter(id, rule.TokenQuota > 0)
+		if err != nil {
+			return nil, err
+		}
 		control.rules[id] = rule
 	}
 	return control, nil
@@ -117,23 +125,38 @@ func LoadKeyControls(path string) (*KeyControls, error) {
 
 func validKeyRule(id string, rule KeyRule) bool {
 	decoded, err := hex.DecodeString(id)
-	return err == nil && len(decoded) == 32 && id == strings.ToLower(id) && rule.RPM >= 0 && rule.RPM <= 1000000 && rule.Concurrency >= 0 && rule.Concurrency <= 100000 && utf8.RuneCountInString(rule.Label) <= 64 && len(rule.Label) <= 256 && !strings.ContainsAny(rule.Label, "\r\n\x00")
+	return err == nil && len(decoded) == 32 && id == strings.ToLower(id) &&
+		rule.RPM >= 0 && rule.RPM <= 1000000 && rule.Concurrency >= 0 && rule.Concurrency <= 100000 &&
+		rule.TokenQuota >= 0 && rule.TokenQuota <= maxTokenQuota &&
+		utf8.RuneCountInString(rule.Label) <= 64 && len(rule.Label) <= 256 && !strings.ContainsAny(rule.Label, "\r\n\x00")
 }
 
-func (rule KeyRule) lockLimit() *KeyLimit {
-	if !rule.Locked {
+func (control *KeyControls) accessLimit(id string) *KeyLimit {
+	rule, configured := control.rules[id]
+	switch {
+	case !configured:
 		return nil
+	case rule.Locked:
+		return &KeyLimit{Status: http.StatusTooManyRequests, Outcome: "key_locked", AdminReason: "此 Key 已锁定，请在「Key 管理」中将状态改为「启用」。"}
+	case !rule.Enabled:
+		return &KeyLimit{Status: http.StatusForbidden, Message: "API key disabled by guard", Outcome: "key_disabled"}
+	case rule.TokenQuota == 0:
+		return nil
+	case rule.counter.used.Load() >= rule.TokenQuota:
+		return &KeyLimit{Status: http.StatusTooManyRequests, Outcome: "key_quota_exhausted", AdminReason: "Token 额度耗尽，请在「Key 管理」中追加额度。"}
+	case rule.counter.failed.Load():
+		return &KeyLimit{Status: http.StatusServiceUnavailable, Message: "service unavailable", Outcome: "key_usage_error", AdminReason: "用量保存失败，请检查存储并重新保存此 Key 的设置。"}
 	}
-	return &KeyLimit{Status: http.StatusTooManyRequests, Message: "API key locked by guard", Outcome: "key_locked", AdminReason: "此 Key 已锁定，请在「Key 管理」中将状态改为「启用」。"}
+	return nil
 }
 
-func (control *KeyControls) CheckLock(id string) *KeyLimit {
+func (control *KeyControls) CheckAccess(id string) *KeyLimit {
 	if id == "" {
 		return nil
 	}
 	control.mu.Lock()
 	defer control.mu.Unlock()
-	return control.rules[id].lockLimit()
+	return control.accessLimit(id)
 }
 
 func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
@@ -143,15 +166,11 @@ func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 	id := KeyID(key)
 	now := time.Now().Unix()
 	control.mu.Lock()
-	rule, configured := control.rules[id]
-	if limit := rule.lockLimit(); limit != nil {
+	if limit := control.accessLimit(id); limit != nil {
 		control.mu.Unlock()
 		return nil, limit
 	}
-	if configured && !rule.Enabled {
-		control.mu.Unlock()
-		return nil, &KeyLimit{Status: 403, Message: "API key disabled by guard", Outcome: "key_disabled"}
-	}
+	rule := control.rules[id]
 	state := control.states[id]
 	if state == nil {
 		state = &keyRuntime{}
@@ -159,22 +178,18 @@ func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 	}
 	if rule.Concurrency > 0 && state.active >= rule.Concurrency {
 		control.mu.Unlock()
-		return nil, &KeyLimit{Status: 429, Message: "API key concurrency limit exceeded", Outcome: "key_concurrency_limited", RetryAfter: 1}
+		return nil, &KeyLimit{Status: 429, Outcome: "key_concurrency_limited", AdminReason: "此 Key 已达到并发上限。"}
 	}
 	if rule.RPM > 0 {
 		used := 0
-		oldest := now
 		for _, bucket := range state.buckets {
 			if bucket.count > 0 && bucket.second > now-60 {
 				used += bucket.count
-				if bucket.second < oldest {
-					oldest = bucket.second
-				}
 			}
 		}
 		if used >= rule.RPM {
 			control.mu.Unlock()
-			return nil, &KeyLimit{Status: 429, Message: "API key RPM limit exceeded", Outcome: "key_rate_limited", RetryAfter: max(1, int(oldest+60-now))}
+			return nil, &KeyLimit{Status: 429, Outcome: "key_rate_limited", AdminReason: "此 Key 已达到每分钟请求上限。"}
 		}
 		bucket := &state.buckets[now%60]
 		if bucket.second != now {
@@ -211,10 +226,19 @@ func (control *KeyControls) save(id string, rule KeyRule) error {
 		next[id] = rule
 	}
 	control.mu.Unlock()
-	next[id] = rule
-	if len(next) > 1000 {
+	if _, exists := next[id]; !exists && len(next) >= 1000 {
 		return errors.New("too many key policies")
 	}
+	initialize := rule.TokenQuota > 0 && rule.counter == nil
+	if initialize {
+		rule.counter = &TokenCounter{path: filepath.Join(control.path+".usage", id)}
+	}
+	if initialize || rule.counter != nil && rule.counter.failed.Load() {
+		if err := rule.counter.persist(0); err != nil {
+			return err
+		}
+	}
+	next[id] = rule
 	var output bytes.Buffer
 	stored := struct {
 		Keys map[string]KeyRule `toml:"keys"`
@@ -222,7 +246,23 @@ func (control *KeyControls) save(id string, rule KeyRule) error {
 	if toml.NewEncoder(&output).Encode(stored) != nil {
 		return errors.New("cannot encode key settings")
 	}
-	dir := filepath.Dir(control.path)
+	if err := saveKeyFile(control.path, output.Bytes()); err != nil {
+		return err
+	}
+	control.mu.Lock()
+	previous := control.rules[id]
+	control.rules = next
+	if previous.RPM != rule.RPM {
+		if state := control.states[id]; state != nil {
+			state.buckets = [60]keyBucket{}
+		}
+	}
+	control.mu.Unlock()
+	return nil
+}
+
+func saveKeyFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0700) != nil {
 		return errors.New("cannot create guard state directory")
 	}
@@ -236,22 +276,13 @@ func (control *KeyControls) save(id string, rule KeyRule) error {
 		file.Close()
 		return errors.New("cannot protect key state")
 	}
-	if _, err = file.Write(output.Bytes()); err == nil {
+	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}
 	closeErr := file.Close()
-	if err != nil || closeErr != nil || os.Rename(name, control.path) != nil {
+	if err != nil || closeErr != nil || os.Rename(name, path) != nil {
 		return errors.New("cannot save key state")
 	}
-	control.mu.Lock()
-	previous := control.rules[id]
-	control.rules = next
-	if previous.RPM != rule.RPM {
-		if state := control.states[id]; state != nil {
-			state.buckets = [60]keyBucket{}
-		}
-	}
-	control.mu.Unlock()
 	return nil
 }
 
@@ -279,6 +310,14 @@ func (control *KeyControls) list(journal *Journal) []keyView {
 	}
 	items := make([]keyView, 0, len(known))
 	for id, item := range known {
+		if item.counter != nil {
+			item.TokensUsed = item.counter.used.Load()
+			item.UsageError = item.counter.failed.Load()
+		}
+		if item.TokenQuota > 0 {
+			remaining := max(0, item.TokenQuota-item.TokensUsed)
+			item.TokensRemaining = &remaining
+		}
 		if state := control.states[id]; state != nil {
 			item.Active = state.active
 		}
@@ -315,7 +354,9 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		Locked      *bool   `json:"locked"`
 		RPM         *int    `json:"rpm"`
 		Concurrency *int    `json:"concurrency"`
-		Label       string  `json:"label"`
+		Label       *string `json:"label"`
+		TokenQuota  *int64  `json:"tokenQuota"`
+		AddTokens   *int64  `json:"addTokens"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	decoder := json.NewDecoder(r.Body)
@@ -326,7 +367,12 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	creating := input.Key != nil
 	rule := KeyRule{Enabled: true}
-	if creating {
+	if input.AddTokens != nil {
+		if creating || input.ID == "" || *input.AddTokens <= 0 || input.TokenQuota != nil || input.Label != nil || input.Enabled != nil || input.Locked != nil || input.RPM != nil || input.Concurrency != nil {
+			http.Error(w, "invalid token top-up", http.StatusBadRequest)
+			return
+		}
+	} else if creating {
 		key := strings.TrimSpace(*input.Key)
 		if input.ID != "" || !validNewKey(key) {
 			http.Error(w, "请输入完整的 API Key，不含空格或遮星符号。", http.StatusBadRequest)
@@ -357,7 +403,19 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "key is not in recent requests or saved policies", 404)
 		return
 	}
-	rule.Label = strings.TrimSpace(input.Label)
+	if input.AddTokens != nil {
+		if rule.TokenQuota == 0 || *input.AddTokens > maxTokenQuota-rule.TokenQuota {
+			http.Error(w, "无法追加额度，请检查当前上限和追加数量。", http.StatusBadRequest)
+			return
+		}
+		rule.TokenQuota += *input.AddTokens
+	}
+	if input.TokenQuota != nil {
+		rule.TokenQuota = *input.TokenQuota
+	}
+	if input.Label != nil {
+		rule.Label = strings.TrimSpace(*input.Label)
+	}
 	if input.Enabled != nil {
 		rule.Enabled = *input.Enabled
 	}
@@ -399,10 +457,9 @@ func (control *KeyControls) HasRuleForRequest(r *http.Request) bool {
 		for _, value := range r.Header.Values(name) {
 			if name == "Authorization" {
 				parts := strings.Fields(value)
-				if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-					continue
+				if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+					value = parts[1]
 				}
-				value = parts[1]
 			}
 			if _, exists := control.rules[KeyID(value)]; exists {
 				return true

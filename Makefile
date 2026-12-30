@@ -29,6 +29,11 @@ test-e2e: prepare
 	go build -race -o bin/cpa-guard-test .
 	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-test" PAGOR_MASK_TEST_ARTIFACTS="$(CURDIR)/artifacts" go test -race -count=1 -json ./e2e > artifacts/e2e.jsonl || { cat artifacts/e2e.jsonl; exit 1; }
 
+.PHONY: test-token-quota
+test-token-quota: prepare
+	go build -race -o bin/cpa-guard-quota-test .
+	CPA_GUARD_TEST_BINARY="$(CURDIR)/bin/cpa-guard-quota-test" go test -race -count=1 -run '^(TestTokenQuota|TestGuardKey|TestWebSocket|TestRetry429HTTP|TestUpstreamFailure)' -json . ./e2e > artifacts/token-quota.jsonl || { cat artifacts/token-quota.jsonl; exit 1; }
+
 .PHONY: test-websocket
 test-websocket: prepare
 	go build -race -o bin/cpa-guard-test .

@@ -279,7 +279,7 @@ make test
 
 ## Key 状态与限速
 
-在 `/guard/` 的「Key 管理」中点击「添加 Key」，粘贴完整的 API Key，无需等待首次请求。可以同时设置名称、状态、每分钟请求数和并发上限。要从第一条请求起拦截该 Key，请在保存前选择「锁定（429）」。
+在 `/guard/` 的「Key 管理」中点击「添加 Key」，粘贴完整的 API Key，无需等待首次请求。可以同时设置名称、状态、Token 总额度、每分钟请求数和并发上限。要从第一条请求起拦截该 Key，请在保存前选择「锁定（429）」。
 
 添加操作只在 Guard 中保存策略，不会向上游发送请求，也不会在 CPA 中创建凭据或授予模型权限。远程操作请使用 HTTPS。保存后，列表只显示遮星后的 Key。最近请求、ACL 和已保存策略中的 Key 也会出现在列表里。重复添加不会覆盖已有设置。
 
@@ -289,13 +289,43 @@ make test
 
 Key 默认启用。RPM 和并发上限默认为 `0`，表示不限。RPM 按滚动 60 秒统计用户请求，含模型目录查询。Guard 内部重试不会重复计数。并发从请求获准开始，持续到响应或 SSE 整段发送结束。锁定和解锁保留原有的 RPM 和并发上限。
 
-选择「禁用（403）」时，Guard 返回 `403`。超过 RPM 或并发上限时，Guard 返回 `429` 并附带 `Retry-After`。请求记录分别显示「Key 禁用」「RPM 限速」或「并发限速」。未配置策略的 Key 保持原有转发与鉴权行为，原模型 ACL 和全局 `max_inflight` 继续生效。已配置策略的 Key 使用模糊或多来源凭据时会拒绝，防止绕过限制。
+选择「禁用（403）」时，Guard 返回 `403`。锁定、Token 额度耗尽、超过 RPM 或并发上限时，客户端统一收到 `429 Too Many Requests`。响应不包含具体原因和 `Retry-After`。上游 HTTP `429` 仍按配置重试，最终返回给客户端时，Guard 会移除上游响应头和正文，返回相同的通用错误。WebSocket 的 `429` 错误事件也使用通用提示。管理员可以在请求记录中查看拦截原因。
 
-设置原子保存到 `state/keys.toml`，默认相对配置目录；这是运行控制状态，原 `config.toml` 不会被面板改写。该文件仅保存 Key 的 SHA-256 标识、遮星显示及策略，权限为 `0600`。备份部署时应同时保留该文件。可选 `[guard] key_state_file` 或旧环境变量 `GUARD_KEY_STATE_FILE` 可覆盖路径。重启后保留策略，RPM 计数和进行中的并发计数重新开始。
+未配置策略的 Key 保持原有鉴权行为。原模型 ACL 和全局 `max_inflight` 继续生效。已配置策略的 Key 使用模糊或多来源凭据时，Guard 会拒绝请求，防止绕过限制。
+
+### Token 额度
+
+1. 打开「Key 管理」，点击「添加 Key」或已有 Key 对应的「设置」。
+2. 在「Token 总额度」中输入正整数，例如 `100000`，点击「保存」。列表显示已用量、总额度和剩余量。额度在所有模型之间共享，重启后保留，不会自动重置。
+3. 如需增加额度，点击「追加」，输入增量并核对剩余量，再点击「确认追加」。例如已用 90,000 Token，总额度为 100,000 Token，追加 20,000 Token 后还可用 30,000 Token。
+
+总额度为 `0` 时不限量，暂停累计并保留原有用量。修改名称、锁定、解锁、调整总额度都不会清零。已用量达到或超过总额度时，Guard 在本地拦截新请求和已连接 WebSocket 的新消息。已获准的请求可以继续完成，最后一次请求或多个并发请求可能导致超额。追加额度时，增量先抵扣超额部分。
+
+Guard 只统计最终交付的成功 HTTP `POST` 响应和 WebSocket 响应事件。内部重试丢弃的响应不计入额度。请求详情显示本次扣减量，WebSocket 按连接显示合计。
+
+| 上游返回的用量 | 统计方式 |
+| --- | --- |
+| OpenAI JSON、SSE 和 Responses WebSocket | 优先用 `usage.total_tokens`，缺少总数时合计输入和输出。支持 `input_tokens`、`output_tokens` 及 `prompt_tokens`、`completion_tokens` |
+| Anthropic Messages | 合计输入、缓存创建、缓存读取和输出。流式响应合并 `message_start` 和 `message_delta`，累计值只扣增量 |
+| Gemini JSON、流式数组和 SSE | 优先用 `usageMetadata.totalTokenCount`，缺少总数时合计提示、候选和思考 Token |
+
+对设置了额度的 Key，Guard 会在 `/v1/chat/completions` 和 `/v1/completions` 的流式 JSON 请求中启用 `stream_options.include_usage`。自动补充仅适用于 8 MiB 以内的未压缩请求。Guard 请求上游返回未压缩响应，按事件读取 SSE。单个 SSE 事件、普通 JSON 响应及压缩响应的用量解析上限为 16 MiB。
+
+**缺少有效用量时，Guard 不估算扣费。** 客户端提前断开、上游不返回用量或响应超出解析上限时，可能无法计量。管理员可在请求详情中查找「未获取 Token 用量」，或在日志中查询 `token_usage_missing`。对外分发 Key 前，请验证所用模型和传输方式都能返回用量，并限制客户端直接访问 CPA。
+
+### 备份与恢复
+
+策略原子保存到配置目录下的 `state/keys.toml`，不改写 `config.toml`。累计用量按 Key 的 SHA-256 标识独立保存在 `state/keys.toml.usage/`。状态文件权限为 `0600`，不保存完整 Key。使用 `[guard] key_state_file` 或旧环境变量 `GUARD_KEY_STATE_FILE` 自定义路径时，用量目录为文件路径加上 `.usage`。
+
+每套状态文件供一个 Guard 实例使用。备份和恢复时同时保留策略文件和用量目录。已设置正额度的 Key 缺少用量文件或用量文件损坏时，Guard 拒绝启动。运行中写入失败时，Guard 暂时保留内存中的用量并拦截该 Key 的后续请求。请先修复存储，在「Key 管理」中重新保存该 Key，再重启服务。重启后，RPM 计数和并发计数重新开始。
+
+旧版没有 `token_quota` 字段的策略默认不限量。回退到不支持该字段的版本前，请先备份状态，将需要限制的 Key 设为「禁用（403）」，并将总额度改为 `0` 后保存。
 
 v0.3.14 可以直接读取旧版策略。v0.3.13 无法读取含 `locked = true` 的策略文件。如果需要回退到 v0.3.13，请先在新版界面中将所有锁定的 Key 改为「禁用（403）」并保存，以便回退后继续拒绝这些请求。
 
 Key 更新接口使用现有管理员认证及每个进程独立的 CSRF 标记；保存失败时原策略继续生效。运行时浏览器脚本已内嵌进 Go 二进制，部署服务器不需要 Node。开发时 `make lint` 会安装锁定的 ESLint 依赖并检查脚本命名、目录、禁用写法和禁止源代码注释的规则，需要 Node 24。
+
+运行 `make test-token-quota` 可复现额度、限速和通用 `429` 的测试，结果保存在 `artifacts/token-quota.jsonl`。运行 `make test-admin-ui` 可验证管理页并生成 `artifacts/guard-token-*.png`。
 
 ## Codex 模型目录兼容
 

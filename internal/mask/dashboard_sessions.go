@@ -69,7 +69,7 @@ const sessionStyles = `
 #session-restore header button{white-space:nowrap}
 #session-filename{overflow-wrap:anywhere;font: .89rem/1.6 ui-monospace,monospace;color:var(--soft)}
 @media(max-width:900px){
-main>header>:first-child small{display:none}
+main>header>:first-child>small{display:none}
 main>header button{white-space:nowrap}
 .entry-open{grid-template-columns:66px minmax(44px,1fr) 50px 32px;gap:7px;padding:12px 0 12px 10px;font-size:.86rem}
 .entry-open .day,.entry-open .turn,.entry-open .model,.entry-open .type{display:none}

@@ -97,7 +97,15 @@ Mask 已在启动时启用的实例，会在新请求中热加载关键词、规
 
 推送 `v*` tag 后，发布工作流运行规则、真实模型和竞态检查，构建 Linux amd64、arm64 发布包，并发布正式 GitHub Release。安装器通过公开的 `releases/download/v版本号/` 地址下载。服务器升级由运维人员手动执行。
 
-验证配置不会启动监听或发送业务请求：
+登录 `/guard/` 后，左上角「Guard」旁显示当前运行版本。执行 `cpa-guard --version` 可查看命令指向的程序版本，无需加载配置。安装新版本后，重启服务并刷新管理页，确认版本号已更新。源码构建的版本号带有 `+dirty` 时，表示构建时工作区有未提交的改动。
+
+旧版未显示版本号时，使用安装脚本部署的实例可以从最近一次启动日志中查看版本。
+
+```sh
+sudo journalctl -u cpa-guard -o cat --no-pager -r | grep -m1 '^cpa-guard .* listening on '
+```
+
+以下命令用于验证配置，不会启动监听或发送业务请求。
 
 ```sh
 ./cpa-guard -check-config
@@ -124,4 +132,6 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 
 打开 `/guard/`，在登录页输入 `[mask] admin_key` 或 `admin_key_env` 指定的管理员密码。Mask 关闭时也可登录。原 `/admin/masking` 地址会跳转到新页面。管理接口已移除 HTTP Basic 认证，自动化客户端需要通过 `POST /guard/login` 提交表单字段 `password`，并在后续管理请求中携带返回的会话 Cookie。定时同步 Codex 会话可使用[只读同步 API](session-sync.md)，无需登录管理页。
 
-在 `/guard/` 的「Key 管理」中点击「添加 Key」，即可在首次请求前设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，RPM 和并发均不限。锁定后，新代理请求始终返回 `429`，直至管理员更改状态。策略保存在配置目录下的 `state/keys.toml`，无需修改现有配置。备份时同时保留该状态文件。可选 `[guard] key_state_file` 可指定其他持久路径。
+在 `/guard/` 的「Key 管理」中点击「添加 Key」，即可在首次请求前设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，Token 总额度、RPM 和并发均不限。锁定或[额度耗尽](masking.md#token-额度)后，Guard 对新请求返回通用的 `429`。管理员可以解锁或追加额度，无需重启。
+
+备份和恢复时，请同时保留配置目录下的 `state/keys.toml` 和 `state/keys.toml.usage/`。前者保存策略，后者保存累计用量。配置 `[guard] key_state_file` 后，用量目录为指定文件路径加上 `.usage`。每套状态文件供一个 Guard 实例使用。

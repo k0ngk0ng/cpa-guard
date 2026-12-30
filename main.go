@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,19 @@ const (
 )
 
 var version = "dev"
+
+func buildVersion(label string) string {
+	if label == "dev" || label == "" {
+		if info, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(info.Main.Version, "v") {
+			return info.Main.Version
+		}
+		return "dev"
+	}
+	if label[0] >= '0' && label[0] <= '9' {
+		return "v" + label
+	}
+	return label
+}
 
 type Config struct {
 	Sessions               *session.Settings
@@ -601,16 +615,18 @@ func forwardResponse(w http.ResponseWriter, response *http.Response, attempts in
 	return status, err
 }
 
+func clientError(status int, message string) map[string]string {
+	if status == http.StatusTooManyRequests {
+		message = http.StatusText(status)
+	}
+	return map[string]string{"type": "cpa_guard_error", "message": message}
+}
+
 func sendJSONError(w http.ResponseWriter, status int, message string, attempts int) {
 	if status == 0 {
 		status = http.StatusServiceUnavailable
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"error": map[string]string{
-			"type":    "cpa_guard_error",
-			"message": message,
-		},
-	})
+	payload, _ := json.Marshal(map[string]any{"error": clientError(status, message)})
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
@@ -793,7 +809,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if admin == nil {
 			http.NotFound(w, r)
 		} else {
-			admin.Dashboard(w, r)
+			admin.Dashboard(w, r, version)
 		}
 		return
 	}
@@ -811,15 +827,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(mask.WithRequestRecord(r.Context(), record))
 	w = record.Wrap(w)
 	rejectKey := func(limit *mask.KeyLimit) {
-		if limit.RetryAfter > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(limit.RetryAfter))
-		}
 		record.SetRejectionReason(limit.AdminReason)
 		sendJSONError(w, limit.Status, limit.Message, 0)
 		p.metrics.recordStatus(limit.Status)
 		p.logRequest(requestID, r, limit.Status, 0, limit.Outcome, start)
 	}
-	if limit := p.cfg.KeyControls.CheckLock(keyID); limit != nil {
+	if limit := p.cfg.KeyControls.CheckAccess(keyID); limit != nil {
 		rejectKey(limit)
 		return
 	}
@@ -923,12 +936,19 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		record.MaskStarted()
 		body, exchange = p.prepareMask(w, r, body, selectedMask)
 		record.MaskProcessed()
-		if exchange != nil {
-			r = r.Clone(r.Context())
-			r.Header.Set("Accept-Encoding", "identity")
-		}
 	}
-	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange, socketExchange)
+	var counter *mask.TokenCounter
+	if socketExchange == nil && r.Method == http.MethodPost {
+		counter = p.cfg.KeyControls.Counter(keyID)
+	}
+	if counter != nil || exchange != nil {
+		r = r.Clone(r.Context())
+		r.Header.Set("Accept-Encoding", "identity")
+	}
+	if counter != nil {
+		body = includeStreamUsage(r, body)
+	}
+	status, attempts, outcome := p.forwardWithRetries(w, r, body, exchange, socketExchange, counter)
 	if status >= 400 && (policy == nil || policy.unrestricted()) {
 		record.SetRequestedModel(r, inspectRequestModel(r, originalBody))
 	}
@@ -948,7 +968,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange, socketExchange *webSocketExchange) (int, int, string) {
+func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request, body *spooledBody, exchange *mask.Exchange, socketExchange *webSocketExchange, counter *mask.TokenCounter) (int, int, string) {
 	if exchange != nil {
 		defer exchange.Complete()
 	}
@@ -1025,6 +1045,16 @@ func (p *Proxy) forwardWithRetries(w http.ResponseWriter, incoming *http.Request
 			delay = p.retryDelay(attempt, parseRetryAfter(response.Header.Get("Retry-After")))
 		}
 		if !retry || !p.canRetry(attempt, maxAttempts, deadline, delay) {
+			if response.StatusCode == http.StatusTooManyRequests {
+				response.Body.Close()
+				result.release()
+				sendJSONError(w, http.StatusTooManyRequests, "", 0)
+				if retry {
+					return response.StatusCode, attempt, "retry_budget_exhausted"
+				}
+				return response.StatusCode, attempt, "upstream_rate_limited"
+			}
+			trackTokenUsage(incoming, response, counter)
 			dst, completion := trackResponseCompletion(w, incoming, response)
 			status, copyErr := forwardResponse(dst, response, attempt, exchange)
 			result.release()
@@ -1161,6 +1191,7 @@ func newRequestID() string {
 }
 
 func main() {
+	version = buildVersion(version)
 	if handled, err := runMaskCommand(); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -34,6 +34,8 @@ type auditEntry struct {
 	PrimaryRequestID                                             string
 	Method, APIKey, RemoteIP, Outcome                            string
 	RejectionReason, RequestedModel                              string
+	TokensCharged                                                int64
+	UsageMissing                                                 bool
 	Masked, Warned                                               bool
 	AttemptCount                                                 int
 	ReturnedAt, CompletedAt                                      time.Time
@@ -111,6 +113,7 @@ func (a *auditTrail) record(e auditEntry, action, reason string, status int, kin
 }
 
 type auditView struct {
+	Version            string
 	Recording          bool
 	Enabled            bool
 	Scope              string
@@ -190,7 +193,7 @@ func (a *auditTrail) view(reveal string, page, pageSize int, filter string) audi
 	return out
 }
 
-func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
+func (g *processor) dashboard(w http.ResponseWriter, r *http.Request, version string) {
 	if !g.authenticateDashboard(w, r) {
 		return
 	}
@@ -234,6 +237,7 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	settings := dashboardOptions(parameters)
 	view := g.audit.view(reveal, settings.page, settings.pageSize, settings.filter)
+	view.Version = version
 	view.Refresh = settings.refresh
 	if view.Page > 1 {
 		view.Previous = settings.url(view.Page - 1)
@@ -290,6 +294,12 @@ func (e auditEntry) description() string {
 		return "Key 禁用"
 	case "key_locked":
 		return "Key 锁定"
+	case "key_quota_exhausted":
+		return "Token 额度耗尽"
+	case "key_usage_error":
+		return "用量保存失败"
+	case "upstream_rate_limited":
+		return "上游限速"
 	case "key_rate_limited":
 		return "RPM 限速"
 	case "key_concurrency_limited":
