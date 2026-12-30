@@ -133,8 +133,11 @@
   modal.addEventListener("close", () => { state.focus = ""; state.revealed = false; detail.replaceChildren(); updateControls(); schedule(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.revealed && (!sessionView || sessionView.hidden)) void load(); });
   const keyRows = document.querySelector("#key-rows");
+  const keyHeaders = keyRows.closest("table").tHead.rows[0].cells;
+  const addKey = document.querySelector("#add-key");
   const keyModal = document.querySelector("#key-modal");
   const keyForm = document.querySelector("#key-form");
+  const keyInput = keyForm.elements.namedItem("key");
   const statusInput = keyForm.elements.namedItem("status");
   const statusLabels = Object.fromEntries(Array.from(statusInput.options, option => [option.value, option.text]));
   const keyState = item => item.locked ? "locked" : item.enabled ? "enabled" : "disabled";
@@ -153,12 +156,18 @@
         const row = document.createElement("tr"); row.dataset.keyId = item.id;
         row.dataset.status = keyState(item);
         for (const text of [item.maskedKey, item.label || "—", statusLabels[row.dataset.status], item.rpm || "不限", item.concurrency || "不限", item.active]) {
-          const cell = document.createElement("td"); cell.textContent = String(text); row.append(cell);
+          const cell = row.insertCell(); cell.textContent = String(text);
+          if (cell.cellIndex >= 3) cell.dataset.label = keyHeaders[cell.cellIndex].textContent;
         }
         const cell = document.createElement("td"); const button = document.createElement("button");
         button.type = "button"; button.dataset.editKey = item.id; button.textContent = "设置"; cell.append(button); row.append(cell); content.append(row);
       }
-      keyRows.replaceChildren(content); keyStatus.textContent = "";
+      if (!data.items.length) {
+        const row = element("tr", "", "empty");
+        const cell = element("td", "暂无 Key");
+        cell.colSpan = 7; row.append(cell); content.append(row);
+      }
+      keyRows.replaceChildren(content); keyStatus.textContent = ""; addKey.disabled = false;
     } catch (error) { keyStatus.textContent = error.message || "无法读取 Key 设置"; }
   }
 
@@ -443,6 +452,7 @@
     }
     document.querySelector("#requests-view").hidden = name !== "requests";
     document.querySelector("#keys-view").hidden = name !== "keys";
+    addKey.hidden = name !== "keys";
     document.querySelectorAll("[data-view]").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.view === name)));
     if (name === "keys") void loadKeys();
     schedule();
@@ -513,18 +523,32 @@
     });
   }
 
+  const openKeyForm = (item) => {
+    keyForm.reset();
+    document.querySelector("#key-title").textContent = item ? "Key 设置" : "添加 Key";
+    keyForm.elements.namedItem("id").value = item?.id ?? "";
+    keyInput.type = item ? "text" : "password";
+    keyInput.readOnly = Boolean(item);
+    keyInput.value = item?.maskedKey ?? "";
+    if (item) {
+      for (const name of ["label", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
+      statusInput.value = keyState(item);
+    }
+    keyEditStatus.textContent = ""; keyModal.showModal();
+    if (!item) keyInput.focus();
+  };
+  addKey.addEventListener("click", () => openKeyForm());
+  keyModal.addEventListener("close", () => { keyInput.value = ""; });
   keyRows.addEventListener("click", (event) => {
     const button = event.target.closest("[data-edit-key]");
-    if (!button) return;
-    const item = keyItems.get(button.dataset.editKey);
-    for (const name of ["id", "maskedKey", "label", "rpm", "concurrency"]) keyForm.elements.namedItem(name).value = String(item[name] ?? "");
-    statusInput.value = keyState(item);
-    keyEditStatus.textContent = ""; keyModal.showModal();
+    if (button) openKeyForm(keyItems.get(button.dataset.editKey));
   });
   keyForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = Object.fromEntries(new FormData(keyForm));
-    const settings = {id: input.id, label: input.label, enabled: input.status !== "disabled", locked: input.status === "locked", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
+    const settings = {label: input.label, enabled: input.status !== "disabled", locked: input.status === "locked", rpm: Number(input.rpm), concurrency: Number(input.concurrency)};
+    if (input.id) settings.id = input.id;
+    else settings.key = input.key.trim();
     const button = keyForm.querySelector('button[type="submit"]'); button.disabled = true;
     try {
       const response = await request("/guard/keys", {method: "POST", headers: {"Content-Type": "application/json", "X-Guard-CSRF": keyToken}, body: JSON.stringify(settings)});

@@ -32,7 +32,7 @@ dd{font-size:1.18rem;font-weight:600}
 .status{font-size:.9rem;text-align:right;margin-right:8px}
 .stats{display:flex;gap:clamp(14px,3vw,44px);margin:16px 0}
 .stats>div{display:flex;align-items:baseline;gap:8px}
-.tabs{margin:16px 0 12px;gap:6px}
+.tabs{margin:16px 0 12px;gap:6px;flex-wrap:wrap}
 .tabs button[aria-pressed="true"]{background:var(--tint);color:var(--accent);border-color:transparent;font-weight:600}
 .toolbar{flex-wrap:wrap;margin:12px 0}
 .toolbar label{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:.9rem}
@@ -114,12 +114,15 @@ dialog header{margin-bottom:16px}
 .eye{margin-left:5px;vertical-align:middle;display:inline-flex;padding:3px;color:var(--soft)}
 .eye svg{width:16px;height:16px}
 .original code{white-space:pre-wrap}
-.key-table{min-width:760px}
+#add-key{margin-left:auto}
+#add-key,#key-form button[type="submit"]{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+.key-table td:nth-child(2){overflow-wrap:anywhere}
 .key-table tr[data-status="locked"] td:nth-child(3){color:var(--warn);font-weight:600}
 #key-modal{width:min(640px,calc(100vw - 24px))}
 .key-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .key-form label{display:flex;flex-direction:column;gap:5px}
 .key-form input{min-width:0}
+.key-form button{align-self:end}
 @media(max-width:1090px){
 .request-table,.request-table tbody{display:block}
 .request-table thead,.correlation thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -169,6 +172,17 @@ dialog header{gap:6px}
 .correlation,.scroll{margin-top:14px}
 .correlation time{font-size:.8rem}
 .key-form{grid-template-columns:1fr}
+.key-table,.key-table tbody,.key-table .empty,.key-table .empty td{display:block}
+.key-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.key-table tr[data-key-id]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;align-items:center;gap:2px 10px;padding:12px}
+.key-table tr[data-key-id]+tr{border-top:1px solid var(--line)}
+.key-table tr[data-key-id] td{padding:0;border:0}
+.key-table td:first-child{grid-column:1/3;font-weight:600}
+.key-table td:nth-child(2){grid-column:1/3;color:var(--soft)}
+.key-table td:nth-child(3){grid-column:3;grid-row:1/3}
+.key-table td:last-child{grid-column:4;grid-row:1/3}
+.key-table td:nth-child(6){grid-column:3/5}
+.key-table td[data-label]:before{display:block;content:attr(data-label);margin-top:6px;color:var(--soft);font-size:.8rem}
 .matches th,.matches td{padding:6px 3px;font-size:.8rem;overflow-wrap:anywhere}
 .matches code{font-size:.8rem}
 .matches th:nth-child(1){width:18%}
@@ -181,7 +195,7 @@ dialog header{gap:6px}
 <header><div><h1>Guard</h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
-<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div>
+<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button><button type="button" id="add-key" hidden disabled>添加 Key</button></div>
 <section id="requests-view">
 <form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}">
 <label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
@@ -204,14 +218,14 @@ dialog header{gap:6px}
 <dialog id="request-modal">
 <header><h2>请求详情</h2><button type="button" data-refresh-detail>刷新详情</button><button type="button" data-close="request-modal">关闭</button></header>
 <p id="detail-status" class="feed-status" role="status"></p><div id="request-details"></div></dialog>
-<dialog id="key-modal">
-<header><h2>Key 设置</h2><button type="button" data-close="key-modal">关闭</button></header>
-<form id="key-form" class="key-form"><input type="hidden" name="id">
-<label>Key<input name="maskedKey" readonly></label>
+<dialog id="key-modal" aria-labelledby="key-title">
+<header><h2 id="key-title">Key 设置</h2><button type="button" data-close="key-modal">关闭</button></header>
+<form id="key-form" class="key-form" method="post" action="/guard/keys" autocomplete="off"><input type="hidden" name="id">
+<label>Key<input name="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="粘贴完整的 API Key" required></label>
 <label>名称<input name="label" maxlength="64"></label>
 <label>状态<select name="status"><option value="enabled">启用</option><option value="locked">锁定（429）</option><option value="disabled">禁用（403）</option></select></label>
-<label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" required></label>
-<label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
+<label>每分钟请求数（0 为不限）<input name="rpm" type="number" min="0" max="1000000" value="0" required></label>
+<label>并发上限（0 为不限）<input name="concurrency" type="number" min="0" max="100000" value="0" required></label><button type="submit">保存</button></form><p class="feed-status" id="key-edit-status" role="status"></p></dialog>
 </main></body></html>
 {{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{.Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{.Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{.Warned}}</dd></div></dl>{{end}}`
 

@@ -124,4 +124,4 @@ sudo bash /home/cliproxy/cpa-guard/cpa-guard-install --version 0.3.1
 
 打开 `/guard/`，在登录页输入 `[mask] admin_key` 或 `admin_key_env` 指定的管理员密码。Mask 关闭时也可登录。原 `/admin/masking` 地址会跳转到新页面。管理接口已移除 HTTP Basic 认证，自动化客户端需要通过 `POST /guard/login` 提交表单字段 `password`，并在后续管理请求中携带返回的会话 Cookie。定时同步 Codex 会话可使用[只读同步 API](session-sync.md)，无需登录管理页。
 
-在 `/guard/` 的「Key 管理」中设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，RPM 和并发均不限。锁定后，新代理请求始终返回 `429`，直至管理员更改状态。策略保存在配置目录下的 `state/keys.toml`，无需修改现有配置。备份时同时保留该状态文件。可选 `[guard] key_state_file` 可指定其他持久路径。
+在 `/guard/` 的「Key 管理」中点击「添加 Key」，即可在首次请求前设置 [Key 状态与限速](masking.md#key-状态与限速)。Key 默认启用，RPM 和并发均不限。锁定后，新代理请求始终返回 `429`，直至管理员更改状态。策略保存在配置目录下的 `state/keys.toml`，无需修改现有配置。备份时同时保留该状态文件。可选 `[guard] key_state_file` 可指定其他持久路径。

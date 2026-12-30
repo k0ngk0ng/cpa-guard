@@ -60,6 +60,83 @@ func postKeySettings(t *testing.T, f *fixture, settings map[string]any, token st
 	return res.StatusCode
 }
 
+func TestGuardKeyAddBeforeFirstRequest(t *testing.T) {
+	const key = "sk-new-private-key-4392"
+	f := startUnified(t, "[mask]\nenabled=false\nadmin_key='admin-test-password'", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{}`)
+	})
+	items, token := listedKeys(t, f)
+	if len(items) != 0 {
+		t.Fatal("expected an empty dashboard")
+	}
+	settings := map[string]any{"key": "  " + key + " ", "label": " New team ", "enabled": true, "locked": true, "rpm": 1, "concurrency": 2}
+	if n := postKeySettings(t, f, settings, ""); n != 403 {
+		t.Fatal("creation without CSRF token", n)
+	}
+	if n := postKeySettings(t, f, settings, token); n != 200 {
+		t.Fatal("could not add key", n)
+	}
+	if n := postKeySettings(t, f, map[string]any{"key": key, "locked": false}, token); n != 409 {
+		t.Fatal("duplicate key should not overwrite policy", n)
+	}
+	items, _ = listedKeys(t, f)
+	if len(items) != 1 || f.requests.Load() != 0 {
+		t.Fatal("adding a key generated traffic or duplicate entries")
+	}
+	item := items[0]
+	if len(item.ID) != 64 || item.MaskedKey != "sk-n****4392" || item.Label != "New team" || !item.Locked || item.RPM != 1 || item.Concurrency != 2 {
+		t.Fatal("incorrect new key policy")
+	}
+	state := filepath.Join(filepath.Dir(f.configPath), "state", "keys.toml")
+	raw, err := os.ReadFile(state)
+	if err != nil || strings.Contains(string(raw), key) || !strings.Contains(string(raw), item.ID) {
+		t.Fatal("key missing or stored in clear", err)
+	}
+	other := startGuardAt(t, func(http.ResponseWriter, *http.Request) { t.Error("locked key reached upstream after restart") }, false, "", "", "GUARD_KEY_STATE_FILE="+state)
+	for _, server := range []*fixture{f, other} {
+		if n, _ := ask(t, server, "first request", key); n != 429 || server.requests.Load() != 0 {
+			t.Fatal("first request bypassed lock", n)
+		}
+	}
+	item.Locked = false
+	if n := saveKey(t, f, item, token); n != 200 {
+		t.Fatal("could not edit added key", n)
+	}
+	if n, _ := ask(t, f, "allowed", key); n != 200 {
+		t.Fatal("unlock failed", n)
+	}
+	if n, body := ask(t, f, "limited", key); n != 429 || !strings.Contains(body, "RPM") || f.requests.Load() != 1 {
+		t.Fatal("added key limits ignored", n)
+	}
+}
+
+func TestGuardKeyAddValidation(t *testing.T) {
+	f := start(t, func(http.ResponseWriter, *http.Request) { t.Error("management reached upstream") })
+	monitored(t, f)
+	_, token := listedKeys(t, f)
+	for _, key := range []string{"", "  ", "*", "one two", "abc\x00def", "sk-t****4392"} {
+		if n := postKeySettings(t, f, map[string]any{"key": key}, token); n != 400 {
+			t.Fatal("invalid key accepted", n)
+		}
+	}
+	if n := postKeySettings(t, f, map[string]any{"key": "short"}, token); n != 200 {
+		t.Fatal("could not add key with default settings", n)
+	}
+	items, _ := listedKeys(t, f)
+	if len(items) != 1 || items[0].MaskedKey != "****" || !items[0].Enabled || items[0].Locked || items[0].RPM != 0 || items[0].Concurrency != 0 {
+		t.Fatal("invalid default settings or short key exposed")
+	}
+	if n := postKeySettings(t, f, map[string]any{"key": "another", "id": items[0].ID, "enabled": false, "rpm": 0, "concurrency": 0}, token); n != 400 {
+		t.Fatal("ambiguous create and edit accepted", n)
+	}
+	if n := postKeySettings(t, f, map[string]any{"key": "another", "enabled": false}, token); n != 200 {
+		t.Fatal("different key with the same masked display rejected", n)
+	}
+	if n, _ := ask(t, f, "blocked", "another"); n != 403 {
+		t.Fatal("disabled key allowed", n)
+	}
+}
+
 func TestGuardKeyLockUntilExplicitUnlock(t *testing.T) {
 	const key = "lock-control-key-94531"
 	f := startGuardAt(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }, true, "[models.denied]\nallow_keys=[]\n", "", "RETRY_429_ENABLED=true")

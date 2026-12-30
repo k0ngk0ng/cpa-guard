@@ -1102,14 +1102,7 @@ func addRequestLogIdentity(entry map[string]any, r *http.Request) {
 }
 
 func maskAPIKey(key string) string {
-	if key == "" {
-		return ""
-	}
-	chars := []rune(key)
-	if len(chars) <= 8 {
-		return "****"
-	}
-	return string(chars[:4]) + "****" + string(chars[len(chars)-4:])
+	return mask.MaskedKey(key)
 }
 
 func (p *Proxy) logRequestBodyDebug(requestID string, r *http.Request, err error) {

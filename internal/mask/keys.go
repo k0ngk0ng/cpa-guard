@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
@@ -67,6 +68,23 @@ func KeyID(key string) string {
 	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
+}
+
+func MaskedKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	chars := []rune(key)
+	if len(chars) <= 8 {
+		return "****"
+	}
+	return string(chars[:4]) + "****" + string(chars[len(chars)-4:])
+}
+
+func validNewKey(key string) bool {
+	return key != "" && key != "*" && !strings.Contains(key, "****") && !strings.ContainsFunc(key, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
 }
 
 func LoadKeyControls(path string) (*KeyControls, error) {
@@ -291,37 +309,66 @@ func (g *processor) dashboardKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ID          string `json:"id"`
-		Enabled     *bool  `json:"enabled"`
-		Locked      *bool  `json:"locked"`
-		RPM         *int   `json:"rpm"`
-		Concurrency *int   `json:"concurrency"`
-		Label       string `json:"label"`
+		ID          string  `json:"id"`
+		Key         *string `json:"key"`
+		Enabled     *bool   `json:"enabled"`
+		Locked      *bool   `json:"locked"`
+		RPM         *int    `json:"rpm"`
+		Concurrency *int    `json:"concurrency"`
+		Label       string  `json:"label"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Enabled == nil || input.RPM == nil || input.Concurrency == nil {
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 		http.Error(w, "invalid key settings", 400)
+		return
+	}
+	creating := input.Key != nil
+	rule := KeyRule{Enabled: true}
+	if creating {
+		key := strings.TrimSpace(*input.Key)
+		if input.ID != "" || !validNewKey(key) {
+			http.Error(w, "请输入完整的 API Key，不含空格或遮星符号。", http.StatusBadRequest)
+			return
+		}
+		input.ID = KeyID(key)
+		rule.MaskedKey = MaskedKey(key)
+	} else if input.ID == "" || input.Enabled == nil || input.RPM == nil || input.Concurrency == nil {
+		http.Error(w, "invalid key settings", http.StatusBadRequest)
 		return
 	}
 	control.writer.Lock()
 	defer control.writer.Unlock()
-	var found *keyView
+	found := false
 	for _, item := range control.list(g.audit.journal) {
-		if item.ID == input.ID {
-			copy := item
-			found = &copy
-			break
+		if item.ID != input.ID {
+			continue
 		}
+		if creating {
+			http.Error(w, "此 Key 已存在，请在列表中点击「设置」修改。", http.StatusConflict)
+			return
+		}
+		rule = item.KeyRule
+		found = true
+		break
 	}
-	if found == nil {
+	if !creating && !found {
 		http.Error(w, "key is not in recent requests or saved policies", 404)
 		return
 	}
-	rule := KeyRule{MaskedKey: found.MaskedKey, Label: strings.TrimSpace(input.Label), Enabled: *input.Enabled, Locked: found.Locked, RPM: *input.RPM, Concurrency: *input.Concurrency}
+	rule.Label = strings.TrimSpace(input.Label)
+	if input.Enabled != nil {
+		rule.Enabled = *input.Enabled
+	}
 	if input.Locked != nil {
 		rule.Locked = *input.Locked
+	}
+	if input.RPM != nil {
+		rule.RPM = *input.RPM
+	}
+	if input.Concurrency != nil {
+		rule.Concurrency = *input.Concurrency
 	}
 	if !validKeyRule(input.ID, rule) {
 		http.Error(w, "invalid key settings", 400)
