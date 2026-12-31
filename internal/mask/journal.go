@@ -238,12 +238,37 @@ func (record *RequestRecord) Timing() session.Timing {
 	}
 }
 
-func (record *RequestRecord) Returned(status int) {
+func (record *RequestRecord) Returned(status int, webSocket bool) {
 	record.mu.Lock()
 	if record.entry.ReturnedAt.IsZero() {
 		record.entry.ReturnedAt = time.Now()
 		record.entry.Status = status
+		record.entry.WebSocket = webSocket
 	}
+	record.mu.Unlock()
+}
+
+var webSocketEvents = map[string]string{
+	"response.create":      "收到本轮请求",
+	"response.append":      "收到本轮请求",
+	"response.created":     "响应已开始",
+	"response.in_progress": "响应处理中",
+	"response.completed":   "响应已完成",
+	"response.incomplete":  "响应未完成",
+	"response.failed":      "响应失败",
+	"response.cancelled":   "响应已取消",
+	"response.done":        "响应已结束",
+	"error":                "上游报错",
+}
+
+func (record *RequestRecord) WebSocketEvent(kind string) {
+	label := webSocketEvents[kind]
+	if record == nil || label == "" {
+		return
+	}
+	record.mu.Lock()
+	record.entry.LastWebSocketEvent = label
+	record.entry.LastWebSocketEventAt = time.Now()
 	record.mu.Unlock()
 }
 
@@ -405,7 +430,7 @@ func (record *RequestRecord) Wrap(w http.ResponseWriter) http.ResponseWriter {
 func (w *observedWriter) WriteHeader(status int) {
 	if (status >= 200 || status == http.StatusSwitchingProtocols) && !w.sent {
 		w.sent = true
-		w.record.Returned(status)
+		w.record.Returned(status, status == http.StatusSwitchingProtocols && strings.EqualFold(w.Header().Get("Upgrade"), "websocket"))
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

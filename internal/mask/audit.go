@@ -31,6 +31,9 @@ type auditEntry struct {
 	trace                                                        *requestTrace
 	Attempts                                                     []cpaAttempt
 	Completed                                                    bool
+	WebSocket                                                    bool
+	LastWebSocketEvent                                           string
+	LastWebSocketEventAt                                         time.Time
 	SubmittedAt, UpstreamResponseAt                              time.Time
 	PrimaryRequestID                                             string
 	Method, APIKey, RemoteIP, Outcome                            string
@@ -271,6 +274,16 @@ func (e auditEntry) Interrupted() bool {
 }
 
 func (e auditEntry) description() string {
+	if e.WebSocket {
+		switch {
+		case !e.Completed:
+			return "WS 已连接"
+		case e.Interrupted():
+			return "WS 中断"
+		default:
+			return "WS 已关闭"
+		}
+	}
 	if !e.Completed {
 		if !e.ReturnedAt.IsZero() {
 			return "回传中"

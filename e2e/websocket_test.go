@@ -180,6 +180,93 @@ func webSocketEcho(t *testing.T, w http.ResponseWriter, r *http.Request, seen ch
 	server.ServeHTTP(w, r)
 }
 
+func TestWebSocketJournal(t *testing.T) {
+	advance := make(chan struct{})
+	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+		websocket.Server{Handler: func(conn *websocket.Conn) {
+			for turn, result := range []string{"response.completed", "response.failed"} {
+				var message string
+				if websocket.Message.Receive(conn, &message) != nil {
+					return
+				}
+				for _, event := range []string{"response.created", result} {
+					if websocket.Message.Send(conn, fmt.Sprintf(`{"type":%q,"response":{"id":"r%d"}}`, event, turn)) != nil {
+						return
+					}
+					if event == "response.created" {
+						select {
+						case <-advance:
+						case <-t.Context().Done():
+							return
+						}
+					}
+				}
+			}
+			var tail string
+			websocket.Message.Receive(conn, &tail)
+		}}.ServeHTTP(w, r)
+	})
+	monitored(t, f)
+	conn, reader, res := openWebSocket(t, f, "/v1/responses", "websocket-key", nil, nil)
+	requireWebSocketUpgrade(t, res, 1)
+	id := res.Header.Get("X-Cpa-Guard-Request-ID")
+	verify := func(state, event string, closed bool) {
+		t.Helper()
+		status, feed := guardFeed(t, f, fmt.Sprintf(`{"focus":%q}`, id), true)
+		if status != 200 || feed.Total != 1 || feed.FocusExpired || f.requests.Load() != 1 {
+			t.Fatal("lost WebSocket connection identity", status, feed.Total, feed.FocusExpired, f.requests.Load())
+		}
+		row, _, _ := strings.Cut(feed.RowsHTML, "</tr>")
+		check(t, row, state, fmt.Sprintf(`data-completed="%t"`, closed))
+		check(t, feed.FocusHTML, "HTTP 101", state, "WebSocket 已连接", "握手耗时", "连接时长", event)
+		for _, text := range []string{"回传", "发送完成", "读取响应", "private-turn-data"} {
+			if strings.Contains(feed.RowsHTML+feed.FocusHTML, text) {
+				t.Fatalf("unexpected %q in WebSocket journal", text)
+			}
+		}
+	}
+	verify("WS 已连接", "", false)
+	for _, result := range []string{"响应已完成", "响应失败"} {
+		if _, err := conn.Write(webSocketFrame(1, true, []byte(`{"type":"response.create","model":"alias","input":"private-turn-data"}`))); err != nil {
+			t.Fatal(err)
+		}
+		readWebSocketFrame(t, reader)
+		verify("WS 已连接", "响应已开始", false)
+		advance <- struct{}{}
+		readWebSocketFrame(t, reader)
+		verify("WS 已连接", result, false)
+	}
+	if _, err := conn.Write(webSocketFrame(8, true, []byte{3, 232})); err != nil {
+		t.Fatal(err)
+	}
+	readWebSocketFrame(t, reader)
+	conn.Close()
+	log := requestTiming(t, f)
+	if log.Outcome != "response" || log.ResponseCompletedAt == nil {
+		t.Fatal("normal close lost its completion time", log)
+	}
+	verify("WS 已关闭", "响应失败", true)
+}
+
+func TestWebSocketJournalDisconnect(t *testing.T) {
+	f := start(t, func(w http.ResponseWriter, r *http.Request) {
+		webSocketEcho(t, w, r, nil)
+	})
+	monitored(t, f)
+	conn, reader, res := openWebSocket(t, f, "/v1/responses", "websocket-key", nil, nil)
+	requireWebSocketUpgrade(t, res, 1)
+	readWebSocketFrame(t, reader)
+	conn.Close()
+	if requestTiming(t, f).ResponseCompletedAt != nil {
+		t.Fatal("abrupt disconnect marked complete")
+	}
+	page := adminQuery(t, f, "")
+	check(t, page, `data-completed="true"`, `data-state="error"`, "WS 中断", "连接中断")
+	if strings.Contains(page, "回传") || strings.Contains(page, "发送完成") {
+		t.Fatal("WebSocket disconnect shown as an HTTP transfer")
+	}
+}
+
 func TestWebSocketCodexMultiTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name, acl string
@@ -426,16 +513,23 @@ func TestWebSocketBinaryJSONMasking(t *testing.T) {
 
 func TestWebSocketHTTPHandshakeBodyPreserved(t *testing.T) {
 	want := strings.Repeat("upstream-validation-detail\n", 500)
-	f := startGuard(t, func(w http.ResponseWriter, r *http.Request) {
+	f := start(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(401)
 		io.WriteString(w, want)
-	}, false, "")
+	})
+	monitored(t, f)
 	_, _, res := openWebSocket(t, f, "/v1/responses", "websocket-key", nil, nil)
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
 	if err != nil || res.StatusCode != 401 || string(body) != want || f.requests.Load() != 1 {
 		t.Fatal("WebSocket handshake HTTP body was truncated or replayed", res.StatusCode, len(body), err)
+	}
+	requestTiming(t, f)
+	page := adminQuery(t, f, "")
+	check(t, page, "HTTP 401", "请求失败", "发送完成")
+	if strings.Contains(page, "WS 已") || strings.Contains(page, "WebSocket 已连接") {
+		t.Fatal("rejected handshake shown as a WebSocket connection")
 	}
 }
 

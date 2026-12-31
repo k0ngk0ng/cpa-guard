@@ -342,27 +342,41 @@ const dashboardRows = `
 `
 
 const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{clock .}}</time>{{end}}
+{{define "mask-steps"}}
+{{if not .MaskStartedAt.IsZero}}
+<li><strong>开始脱敏</strong>{{template "timestamp" .MaskStartedAt}}{{if not .MaskProcessed}}<small>处理中</small>{{end}}</li>
+{{if .MaskProcessed}}<li><strong>{{if .Bypass}}脱敏透传{{else}}脱敏完成{{end}}</strong>{{template "timestamp" .MaskFinishedAt}}<small>{{if .Bypass}}{{if eq .Bypass "processing_limit"}}超出处理上限{{else if eq .Bypass "processing_failure"}}处理失败{{else}}格式不支持{{end}}{{else if .Masked}}已替换{{else if .Warned}}仅提醒{{else}}未命中{{end}}</small></li>{{end}}
+{{end}}
+{{end}}
 {{define "timing"}}
 <div class="timeline">
 <dl class="summary">
 <div><dt>{{if .Completed}}总耗时{{else}}已耗时{{end}}</dt><dd>{{seconds .Duration}}</dd></div>
+{{if .WebSocket}}
+<div><dt>连接时长</dt><dd>{{seconds .ReturnDuration}}</dd></div>
+<div><dt>握手耗时</dt><dd>{{interval .Time .ReturnedAt}}</dd></div>
+{{else}}
 <div title="从提交到读取结束，多次尝试累加，不含重试间隔"><dt>上游耗时</dt><dd>{{template "upstream-duration" .}}</dd></div>
 <div title="收到用户请求到开始写回响应头"><dt>开始回传用时</dt><dd>{{interval .Time .ReturnedAt}}</dd></div>
+{{end}}
 <div><dt>Mask 处理</dt>{{if .MaskProcessed}}<dd>{{seconds .MaskDuration}}</dd>{{else}}<dd class="muted">{{if or .Completed .Attempts}}未执行{{else}}—{{end}}</dd>{{end}}</div>
 </dl>
 <h3>请求时间线 · {{zoneLabel}}</h3>
 <ol class="steps">
 <li><strong>收到用户请求</strong>{{template "timestamp" .Time}}</li>
-{{if not .MaskStartedAt.IsZero}}
-<li><strong>开始脱敏</strong>{{template "timestamp" .MaskStartedAt}}{{if not .MaskProcessed}}<small>处理中</small>{{end}}</li>
-{{if .MaskProcessed}}<li><strong>{{if .Bypass}}脱敏透传{{else}}脱敏完成{{end}}</strong>{{template "timestamp" .MaskFinishedAt}}<small>{{if .Bypass}}{{if eq .Bypass "processing_limit"}}超出处理上限{{else if eq .Bypass "processing_failure"}}处理失败{{else}}格式不支持{{end}}{{else if .Masked}}已替换{{else if .Warned}}仅提醒{{else}}未命中{{end}}</small></li>{{end}}
-{{end}}
+{{if not .WebSocket}}{{template "mask-steps" .}}{{end}}
 {{if .Attempts}}
 <li><strong>首次提交上游</strong>{{template "timestamp" .SubmittedAt}}<small>提交前 <b>{{interval .Time .SubmittedAt}}</b></small></li>
 {{if not .UpstreamResponseAt.IsZero}}
 <li><strong>收到上游响应头</strong>{{template "timestamp" .UpstreamResponseAt}}<small>{{if gt (len .Attempts) 1}}含重试{{else}}等待响应头{{end}} <b>{{interval .SubmittedAt .UpstreamResponseAt}}</b></small></li>
 {{else if not .Completed}}<li><strong>{{reason .}}</strong><small>累计等待 <b>{{seconds .HeaderWait}}</b></small></li>{{end}}
 {{end}}
+{{if .WebSocket}}
+<li><strong>WebSocket 已连接</strong>{{template "timestamp" .ReturnedAt}}</li>
+{{template "mask-steps" .}}
+{{if .LastWebSocketEvent}}<li><strong>最近事件</strong>{{template "timestamp" .LastWebSocketEventAt}}<small>{{.LastWebSocketEvent}}</small></li>{{end}}
+{{if .Completed}}<li{{if .Interrupted}} class="stopped"{{end}}><strong>{{if .Interrupted}}连接中断{{else}}连接已关闭{{end}}</strong>{{template "timestamp" .CompletedAt}}</li>{{end}}
+{{else}}
 {{if not .ReturnedAt.IsZero}}
 <li><strong>开始回传</strong>{{template "timestamp" .ReturnedAt}}
 {{if not .UpstreamResponseAt.IsZero}}<small>响应头到回传 <b>{{interval .UpstreamResponseAt .ReturnedAt}}</b></small>{{end}}</li>
@@ -371,6 +385,7 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 <li{{if .Interrupted}} class="stopped"{{end}}><strong>{{if .ReturnedAt.IsZero}}{{reason .}}{{else if .Interrupted}}回传中断{{else}}发送完成{{end}}</strong>{{template "timestamp" .CompletedAt}}
 {{if not .ReturnedAt.IsZero}}<small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small>{{end}}</li>
 {{else if not .ReturnedAt.IsZero}}<li><strong>回传中</strong><small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small></li>{{end}}
+{{end}}
 </ol>
 {{if not .RestoreFirstAt.IsZero}}<div class="restore-times"><span>首次还原{{template "timestamp" .RestoreFirstAt}}</span>{{if not (.RestoreLastAt.Equal .RestoreFirstAt)}}<span>{{if .Completed}}最后还原{{else}}最近还原{{end}}{{template "timestamp" .RestoreLastAt}}</span>{{end}}</div>{{end}}
 </div>
@@ -383,7 +398,7 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 <h3>上游请求{{if $multiple}} · {{len .Attempts}} 次尝试{{end}}</h3>
 {{if $multiple}}<p>累计等待响应头 {{seconds .HeaderWait}} · 重试间隔 {{seconds .RetryGap}}</p>{{end}}
 <table><thead><tr><th>upstream request_id</th><th>提交（{{zoneLabel}}）</th><th>响应头</th><th>结束</th>
-<th class="numeric">等待响应头</th><th class="numeric" title="流式响应的读取和回传可能同时进行">读取响应</th><th class="numeric">本次耗时</th>
+<th class="numeric">等待响应头</th>{{if .WebSocket}}<th class="numeric">{{if $multiple}}读取 / 连接{{else}}连接时长{{end}}</th>{{else}}<th class="numeric" title="流式响应的读取和回传可能同时进行">读取响应</th>{{end}}<th class="numeric">本次耗时</th>
 {{if $multiple}}<th class="numeric">重试间隔</th>{{end}}</tr></thead>
 <tbody>{{range .Attempts}}
 <tr data-cpa-attempt="{{.Number}}" data-cpa-request-id="{{.RequestID}}">
@@ -393,7 +408,7 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 <td data-label="响应头">{{template "timestamp" .ResponseAt}}</td>
 <td data-label="结束">{{template "timestamp" .FinishedAt}}</td>
 <td data-label="等待响应头" class="numeric">{{seconds .HeaderWait}}</td>
-<td data-label="读取响应" class="numeric">{{if .ResponseAt.IsZero}}—{{else}}{{seconds .ReadDuration}}{{end}}</td>
+<td data-label="{{if and $.WebSocket (eq .Status 101)}}连接时长{{else}}读取响应{{end}}" class="numeric">{{if .ResponseAt.IsZero}}—{{else}}{{seconds .ReadDuration}}{{end}}</td>
 <td data-label="本次耗时" class="numeric">{{seconds .Duration}}</td>
 {{if $multiple}}<td data-label="重试间隔" class="numeric">{{if eq .Number 1}}—{{else}}{{seconds .RetryGap}}{{end}}</td>{{end}}
 </tr>{{end}}</tbody></table>

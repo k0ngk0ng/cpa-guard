@@ -168,6 +168,7 @@ func (exchange *webSocketExchange) prepare(p *Proxy, incoming *http.Request, hea
 			exchange.pending = append(exchange.pending, &tokenMeter{counter: counter, record: record})
 			exchange.mu.Unlock()
 		}
+		record.WebSocketEvent(source.Type)
 	}
 	if exchange.selected == nil {
 		return data, nil
@@ -227,7 +228,7 @@ func webSocketRateLimited(data []byte) bool {
 	return json.Unmarshal(data, &event) == nil && event.Type == "error" && event.Status == http.StatusTooManyRequests
 }
 
-func (exchange *webSocketExchange) trackUsage(data []byte) {
+func (exchange *webSocketExchange) observeResponse(record *mask.RequestRecord, data []byte) {
 	if !bytes.Contains(data, []byte("response.")) && !bytes.Contains(data, []byte(`"error"`)) {
 		return
 	}
@@ -235,6 +236,7 @@ func (exchange *webSocketExchange) trackUsage(data []byte) {
 	if json.Unmarshal(data, &event) != nil {
 		return
 	}
+	record.WebSocketEvent(event.Type)
 	switch event.Type {
 	case "response.created", "response.completed", "response.incomplete", "response.done", "response.failed", "error":
 	default:
@@ -344,6 +346,7 @@ func (p *Proxy) forwardWebSocket(w http.ResponseWriter, r *http.Request, respons
 		done <- webSocketResult{peer: upstream, err: err}
 	}()
 	go func() {
+		record := mask.RequestRecordFrom(r.Context())
 		var restorer *mask.MessageRestorer
 		previousKind := websocket.MessageText
 		err := func() error {
@@ -361,7 +364,7 @@ func (p *Proxy) forwardWebSocket(w http.ResponseWriter, r *http.Request, respons
 					}
 					return err
 				}
-				exchange.trackUsage(data)
+				exchange.observeResponse(record, data)
 				if webSocketRateLimited(data) {
 					if err := writeWebSocketError(ctx, downstream, &httpError{Status: http.StatusTooManyRequests}); err != nil {
 						return err
