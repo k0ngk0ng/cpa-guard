@@ -42,6 +42,9 @@ func TestAuditDashboardPaginationRefreshAndUsageLinks(t *testing.T) {
 		}
 	}
 	page := adminQuery(t, f, "")
+	if strings.Count(page, `id="view-refresh"`) != 1 || !strings.Contains(page, `id="key-refresh-interval"`) {
+		t.Fatal("missing shared refresh button or independent key refresh interval")
+	}
 	check(t, page, "手动刷新", `name="refresh"`, `name="page_size"`, "共 117 条", "第 1 / 2 页", `data-refresh="10"`)
 	if strings.Count(page, `<tr data-request-id="`) != 100 || !strings.Contains(page, idFor(117)) || strings.Contains(page, idFor(17)) || strings.Contains(page, "<details open") {
 		t.Fatal("default pagination or compact collapsed rows are incorrect")

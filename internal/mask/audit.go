@@ -199,6 +199,18 @@ func (a *auditTrail) view(reveal string, page, pageSize int, filter string) audi
 	return out
 }
 
+func (a *auditTrail) writeStats(header http.Header) {
+	a.mu.Lock()
+	masked, warned := a.masked, a.warned
+	a.mu.Unlock()
+	a.journal.mu.Lock()
+	recorded := a.journal.total
+	a.journal.mu.Unlock()
+	header.Set("X-Guard-Recorded", groupedCount(recorded))
+	header.Set("X-Guard-Masked", groupedCount(masked))
+	header.Set("X-Guard-Warned", groupedCount(warned))
+}
+
 func (g *processor) dashboard(w http.ResponseWriter, r *http.Request, version string) {
 	if !g.authenticateDashboard(w, r) {
 		return
@@ -209,10 +221,14 @@ func (g *processor) dashboard(w http.ResponseWriter, r *http.Request, version st
 		return
 	}
 	if r.URL.Path == "/guard/sessions" && g.audit.journal != nil && g.audit.journal.Archive != nil {
+		g.audit.writeStats(w.Header())
 		g.audit.journal.Archive.Dashboard(w, r)
 		return
 	}
 	if r.URL.Path == "/guard/keys" {
+		if r.Method == http.MethodGet && g.audit.journal != nil {
+			g.audit.writeStats(w.Header())
+		}
 		g.dashboardKeys(w, r)
 		return
 	}

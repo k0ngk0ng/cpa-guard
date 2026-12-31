@@ -51,7 +51,7 @@ const dashboardLayout = `<!doctype html>
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink)}
 main{max-width:1480px;margin:auto;padding:20px clamp(12px,2.5vw,36px)}
-header,.tabs,.toolbar,.page-footer,.meta>div{display:flex;align-items:center;gap:10px}
+header,.tabs,.view-tools,.page-footer,.meta>div{display:flex;align-items:center;gap:10px}
 header{border-bottom:1px solid var(--line);padding-bottom:14px}
 header>:first-child,.page-footer span{margin-right:auto}
 h1,h2,h3,p,dl,dd{margin:0}
@@ -67,10 +67,21 @@ dd{font-size:1.18rem;font-weight:600}
 .status{font-size:.9rem;text-align:right;margin-right:8px}
 .stats{display:flex;gap:clamp(14px,3vw,44px);margin:16px 0}
 .stats>div{display:flex;align-items:baseline;gap:8px}
-.tabs{margin:16px 0 12px;gap:6px;flex-wrap:wrap}
+.tabs{gap:6px}
 .tabs button[aria-pressed="true"]{background:var(--tint);color:var(--accent);border-color:transparent;font-weight:600}
-.toolbar{flex-wrap:wrap;margin:12px 0}
+.toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;margin:16px 0 12px}
+.toolbar [hidden]{display:none}
+.view-tools{grid-column:2;border-left:1px solid var(--line);padding-left:12px}
 .toolbar label{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:.9rem}
+.toolbar>label{grid-column:3}
+.toolbar .paused{grid-column:1/-1}
+#key-updated{font-size:.85rem;margin-left:auto;white-space:nowrap}
+#view-refresh{grid-area:1/4;justify-self:end;display:flex;align-items:center;gap:6px}
+#view-refresh svg{width:15px;height:15px}
+@media(prefers-reduced-motion:no-preference){
+#view-refresh[aria-busy="true"] svg{animation:refresh .8s linear infinite}
+@keyframes refresh{to{transform:rotate(360deg)}}
+}
 select,button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
 button{cursor:pointer;font-size:.92rem}
 button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
@@ -205,6 +216,19 @@ dialog header{margin-bottom:16px}
 .correlation .identity small{margin-bottom:2px}
 .correlation td[data-label]:before{display:block;content:attr(data-label);font-size:.8rem;color:var(--soft);overflow-wrap:anywhere}
 }
+@media(max-width:900px){
+.toolbar{grid-template-columns:minmax(0,1fr) auto;gap:10px 8px}
+.view-tools{grid-area:2/1;padding:0;border:0}
+.toolbar>label{grid-area:2/2}
+#view-refresh{grid-area:1/2}
+}
+@media(max-width:480px){
+.view-tools{gap:6px}
+#key-updated,.view-tools label:first-of-type span{display:none}
+}
+@media(max-width:360px){
+.toolbar>label span,#view-refresh span{display:none}
+}
 @media(max-width:760px){
 main{padding:14px 12px}
 .status{font-size:.8rem;margin:0}
@@ -255,12 +279,17 @@ dialog header{gap:6px}
 <header><div><h1>Guard <small id="guard-version">{{.Version}}</small></h1><small>请求记录{{if .Recording}}、Codex 会话{{end}}与 Key 管理</small></div><div class="status">{{if .Enabled}}Mask 已启用 · {{.Scope}}{{else}}Mask 未启用{{end}}<br><small>Mask 失败时继续转发</small></div>
 <form method="post" action="/guard/logout"><button type="submit">退出登录</button></form></header>
 {{template "guard-stats" .}}
-<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button><button type="button" id="manage-plans" hidden disabled>额度规则</button><button type="button" id="add-key" hidden disabled>添加 Key</button></div>
+<form id="guard-controls" class="toolbar" method="get" action="/guard/">
+<div class="tabs"><button type="button" data-view="requests" aria-pressed="true">请求</button>{{if .Recording}}<button type="button" data-view="sessions" aria-pressed="false">Sessions</button>{{end}}<button type="button" data-view="keys" aria-pressed="false">Key 管理</button></div>
+<div class="view-tools" data-tools="requests"><input type="hidden" name="page" value="{{.Page}}">
+<label><span>请求</span><select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
+<label><span>每页</span><select name="page_size" aria-label="每页条数"><option value="50" {{if eq .PageSize 50}}selected{{end}}>50</option><option value="100" {{if eq .PageSize 100}}selected{{end}}>100</option><option value="200" {{if eq .PageSize 200}}selected{{end}}>200</option></select></label></div>
+<div class="view-tools" data-tools="keys" hidden><button type="button" id="manage-plans" disabled>额度规则</button><button type="button" id="add-key" disabled>添加 Key</button><time id="key-updated"></time></div>
+<label data-tools="requests"><span>自动刷新</span><select name="refresh" aria-label="自动刷新间隔"><option value="0" {{if eq .Refresh 0}}selected{{end}}>关闭</option><option value="5" {{if eq .Refresh 5}}selected{{end}}>5 秒</option><option value="10" {{if eq .Refresh 10}}selected{{end}}>10 秒</option><option value="30" {{if eq .Refresh 30}}selected{{end}}>30 秒</option><option value="60" {{if eq .Refresh 60}}selected{{end}}>60 秒</option><option value="120" {{if eq .Refresh 120}}selected{{end}}>2 分钟</option><option value="300" {{if eq .Refresh 300}}selected{{end}}>5 分钟</option></select></label>
+<label data-tools="keys" hidden><span>自动刷新</span><select id="key-refresh-interval" aria-label="Key 自动刷新间隔"><option value="0">关闭</option><option value="2" selected>2 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+<button type="submit" id="view-refresh" aria-label="手动刷新" title="手动刷新"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M4 20v-6h6"/><path d="M5 8a8 8 0 0 1 13-2l2 4M19 16a8 8 0 0 1-13 2l-2-4"/></svg><span>刷新</span></button>
+</form>
 <section id="requests-view">
-<form id="guard-controls" class="toolbar" method="get" action="/guard/"><input type="hidden" name="page" value="{{.Page}}">
-<label>请求<select name="filter" aria-label="请求筛选"><option value="all" {{if eq .Filter "all"}}selected{{end}}>全部请求</option><option value="masked" {{if eq .Filter "masked"}}selected{{end}}>仅脱敏</option><option value="plain" {{if eq .Filter "plain"}}selected{{end}}>未脱敏</option></select></label>
-<label>自动刷新<select name="refresh" aria-label="自动刷新间隔"><option value="0" {{if eq .Refresh 0}}selected{{end}}>关闭</option><option value="5" {{if eq .Refresh 5}}selected{{end}}>5 秒</option><option value="10" {{if eq .Refresh 10}}selected{{end}}>10 秒</option><option value="30" {{if eq .Refresh 30}}selected{{end}}>30 秒</option><option value="60" {{if eq .Refresh 60}}selected{{end}}>60 秒</option><option value="120" {{if eq .Refresh 120}}selected{{end}}>2 分钟</option><option value="300" {{if eq .Refresh 300}}selected{{end}}>5 分钟</option></select></label>
-<label>每页<select name="page_size" aria-label="每页条数"><option value="50" {{if eq .PageSize 50}}selected{{end}}>50</option><option value="100" {{if eq .PageSize 100}}selected{{end}}>100</option><option value="200" {{if eq .PageSize 200}}selected{{end}}>200</option></select></label><button type="submit">手动刷新</button></form>
 <p id="feed-status" class="feed-status" role="status"></p>
 <div class="table-wrap"><table class="request-table"><thead><tr><th>收到请求（{{zoneLabel}}）</th><th>方法</th><th>接口</th><th>HTTP</th>
 <th class="numeric">总耗时</th>
@@ -311,7 +340,7 @@ dialog header{gap:6px}
 <button type="button" data-close="delete-key-modal" autofocus>取消</button><button type="submit">确认删除</button>
 </form><p class="feed-status" id="delete-key-status" role="status"></p></dialog>
 </main></body></html>
-{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div><dt>累计请求</dt><dd>{{groupedCount .Recorded}}</dd></div><div><dt>已脱敏请求</dt><dd>{{groupedCount .Masked}}</dd></div><div><dt>仅提醒请求</dt><dd>{{groupedCount .Warned}}</dd></div></dl>{{end}}`
+{{define "guard-stats"}}<dl id="guard-stats" class="stats"><div data-stat="Recorded"><dt>累计请求</dt><dd>{{groupedCount .Recorded}}</dd></div><div data-stat="Masked"><dt>已脱敏请求</dt><dd>{{groupedCount .Masked}}</dd></div><div data-stat="Warned"><dt>仅提醒请求</dt><dd>{{groupedCount .Warned}}</dd></div></dl>{{end}}`
 
 const dashboardRows = `
 {{define "result"}}<span class="result" data-state="{{if not .Completed}}live{{else if or .Interrupted (ge .Status 400)}}error{{else}}done{{end}}">{{reason .}}</span>{{if .Masked}}<small class="marked">已脱敏</small>{{else if .Warned}}<small class="marked">仅提醒</small>{{end}}{{end}}

@@ -4,11 +4,10 @@ const sessionStyles = `
 .steps li{min-width:0}
 .restore-times{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:.9rem}
 .restore-times time{margin-left:6px}
-#sessions-view{max-width:1160px;margin:18px auto}
-.session-title,.session-nav,.session-body h3,.session-row,.session-head,.session-page{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.session-nav,.session-body h3,.session-row,.session-head,.session-page{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .session-page{justify-content:flex-end;margin:12px 0}
-.session-page small,.session-title h2,.session-nav h2,.session-head time{margin-right:auto}
-.session-title,.session-nav{margin-bottom:14px}
+.session-page small,.session-nav h2,.session-head time{margin-right:auto}
+.session-nav{margin-bottom:14px}
 .session-list{border:1px solid var(--line);background:var(--card);border-radius:10px;overflow:hidden}
 .session-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(95px,1fr) repeat(3,minmax(60px,.5fr)) minmax(140px,1fr);padding:12px 16px}
 .session-list>.session-row{color:var(--soft);font-size:.88rem;background:var(--paper)}
@@ -92,10 +91,9 @@ main>header button{white-space:nowrap}
 `
 
 const sessionLayout = `
-<section id="sessions-view" hidden>
+<section id="sessions-view" aria-label="Codex 会话" hidden>
 <p id="session-status" class="feed-status" role="status"></p>
 <div id="session-index">
-<div class="session-title"><h2>Codex 会话</h2><button type="button" id="session-refresh">刷新</button></div>
 <div class="session-list"><div class="session-row"><span>会话</span><span>Key</span><span>请求</span><span>消息</span><span>脱敏请求</span><span>最近活动（{{zoneLabel}}）</span></div><div id="session-rows"></div></div>
 <div class="session-page" id="session-index-page"></div>
 </div>

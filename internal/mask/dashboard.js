@@ -12,19 +12,30 @@
   const detailNotice = document.querySelector("#detail-status");
   if (!main || !rows || !controls || !modal) return;
   const request = async (url, options) => {
+    const view = state.view;
     const response = await fetch(url, {credentials: "same-origin", cache: "no-store", ...options});
     if (response.status === 401) {
       window.location.replace("/guard/");
       throw new Error("登录已失效，请重新登录");
     }
+    if (response.ok && view === state.view && view !== "requests") {
+      for (const stat of document.querySelectorAll("#guard-stats [data-stat]")) {
+        const value = response.headers.get("X-Guard-" + stat.dataset.stat);
+        if (value !== null) stat.querySelector("dd").textContent = value;
+      }
+    }
     return response;
   };
   const filterInput = controls.elements.namedItem("filter");
   const refreshInput = controls.elements.namedItem("refresh");
+  const keyRefreshInput = document.querySelector("#key-refresh-interval");
+  const refreshButton = document.querySelector("#view-refresh");
+  const keyUpdated = document.querySelector("#key-updated");
   const pageSizeInput = controls.elements.namedItem("page_size");
   const previous = document.querySelector("#previous-page");
   const next = document.querySelector("#next-page");
-  const state = {filter: filterInput.value, page: Number(main.dataset.page), pages: Number(main.dataset.pages), total: Number(main.dataset.total), focus: "", revealed: false, busy: false, generation: 0, controller: null, timer: null};
+  const state = {view: "requests", filter: filterInput.value, page: Number(main.dataset.page), pages: Number(main.dataset.pages), total: Number(main.dataset.total), focus: "", revealed: false, busy: false, generation: 0, controller: null, timer: null};
+  let keyController = null;
   const parse = (html) => new DOMParser().parseFromString(`<table><tbody>${html}</tbody></table>`, "text/html");
   const templateFor = (source, id) => [...source.querySelectorAll("template[data-details-id]")].find((item) => item.dataset.detailsId === id);
   const updateControls = () => {
@@ -39,9 +50,18 @@
       paused = document.createElement("span"); paused.className = "paused"; paused.textContent = "查看原值时暂停自动刷新"; controls.append(paused);
     } else if (!state.revealed && paused) paused.remove();
   };
+  const refreshView = (force = false) => {
+    if (state.view === "keys") return loadKeys();
+    if (state.view === "sessions") return archive.id ? loadSession(archive.id, archive.page) : loadSessions(archive.index);
+    return load(force);
+  };
   const schedule = () => {
     clearTimeout(state.timer);
-    if (Number(refreshInput.value) > 0 && !state.revealed && (!sessionView || sessionView.hidden)) state.timer = setTimeout(() => { if (document.hidden) schedule(); else if (!document.querySelector("#keys-view").hidden) void loadKeys().finally(schedule); else void load(); }, Number(refreshInput.value) * 1000);
+    if (document.hidden || state.revealed || state.view === "sessions") return;
+    const keys = state.view === "keys";
+    if (keys ? keyController : state.busy) return;
+    const seconds = Number((keys ? keyRefreshInput : refreshInput).value);
+    if (seconds > 0) state.timer = setTimeout(() => void refreshView(), seconds * 1000);
   };
   const updateDetail = (source) => {
     if (!modal.open || state.revealed) return;
@@ -94,7 +114,14 @@
     detail.replaceChildren(template.content.cloneNode(true));
     modal.showModal();
   };
-  controls.addEventListener("submit", (event) => { event.preventDefault(); void load(true); });
+  controls.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (refreshButton.disabled) return;
+    refreshButton.disabled = true;
+    refreshButton.setAttribute("aria-busy", "true");
+    try { await refreshView(true); }
+    finally { refreshButton.disabled = false; refreshButton.removeAttribute("aria-busy"); }
+  });
   controls.addEventListener("change", (event) => {
     if (event.target === filterInput || event.target === pageSizeInput) { state.page = 1; void load(true); }
     else { updateControls(); schedule(); }
@@ -133,7 +160,10 @@
     finally { state.busy = false; updateControls(); schedule(); }
   });
   modal.addEventListener("close", () => { state.focus = ""; state.revealed = false; detail.replaceChildren(); updateControls(); schedule(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.revealed && (!sessionView || sessionView.hidden)) void load(); });
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(state.timer);
+    if (!document.hidden && !state.revealed && state.view !== "sessions") void refreshView();
+  });
   const keyRows = document.querySelector("#key-rows");
   const keyHeaders = keyRows.closest("table").tHead.rows[0].cells;
   const addKey = document.querySelector("#add-key");
@@ -165,10 +195,16 @@
   const keyItems = new Map();
   let keyToken = "";
   async function loadKeys() {
+    clearTimeout(state.timer);
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
     try {
-      const response = await request("/guard/keys");
+      const response = await request("/guard/keys", {signal: controller.signal});
       if (!response.ok) throw new Error("无法读取 Key 设置");
-      const data = await response.json(); keyToken = data.csrfToken;
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      keyToken = data.csrfToken;
       plans.clear(); defaultRates = data.defaultRates;
       for (const plan of data.plans) plans.set(plan.id, plan);
       const content = document.createDocumentFragment(); keyItems.clear();
@@ -212,8 +248,27 @@
         const cell = element("td", "暂无 Key");
         cell.colSpan = keyHeaders.length; row.append(cell); content.append(row);
       }
-      keyRows.replaceChildren(content); keyStatus.textContent = ""; addKey.disabled = false; managePlans.disabled = false;
-    } catch (error) { keyStatus.textContent = error.message || "无法读取 Key 设置"; }
+      const incoming = Array.from(content.children);
+      if (incoming.length !== keyRows.rows.length || incoming.some((row, i) => row.dataset.keyId !== keyRows.rows[i].dataset.keyId)) {
+        keyRows.replaceChildren(content);
+      } else {
+        incoming.forEach((row, i) => {
+          const current = keyRows.rows[i];
+          if (row.dataset.status !== current.dataset.status) current.replaceWith(row);
+          else Array.from(row.cells).forEach((cell, j) => {
+            if (!current.cells[j].isEqualNode(cell)) current.cells[j].replaceWith(cell);
+          });
+        });
+      }
+      keyUpdated.dateTime = new Date().toISOString();
+      keyUpdated.textContent = localTime(keyUpdated.dateTime).slice(11, 19) + " 更新";
+      keyUpdated.title = main.dataset.zoneLabel;
+      keyStatus.textContent = ""; addKey.disabled = false; managePlans.disabled = false;
+    } catch (error) {
+      if (!controller.signal.aborted) keyStatus.textContent = error.message || "无法读取 Key 设置";
+    } finally {
+      if (keyController === controller) { keyController = null; schedule(); }
+    }
   }
 
   const sessionView = document.querySelector("#sessions-view");
@@ -424,11 +479,11 @@
   };
   const loadSession = async (id, page = 0, focus = "") => {
     const generation = ++archive.generation;
+    if (archive.id !== id || archive.page !== page) sessionHistory.replaceChildren();
     archive.id = id;
     archive.visible = false;
     sessionIndex.hidden = true;
     sessionDetail.hidden = false;
-    sessionHistory.replaceChildren();
     if (sessionEntry.open) sessionEntry.close();
     sessionStatus.textContent = "";
     try {
@@ -498,6 +553,9 @@
     } catch (error) { if (generation === archive.generation) sessionError(error); }
   };
   const switchView = (name, id, focus) => {
+    state.view = name;
+    if (name !== "requests") state.controller?.abort();
+    if (name !== "keys") keyController?.abort();
     if (sessionView) {
       sessionView.hidden = name !== "sessions";
       if (sessionView.hidden) clearSession();
@@ -505,8 +563,7 @@
     }
     document.querySelector("#requests-view").hidden = name !== "requests";
     document.querySelector("#keys-view").hidden = name !== "keys";
-    addKey.hidden = name !== "keys";
-    managePlans.hidden = name !== "keys";
+    controls.querySelectorAll("[data-tools]").forEach(item => { item.hidden = item.dataset.tools !== name; });
     document.querySelectorAll("[data-view]").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.view === name)));
     if (name === "keys") void loadKeys();
     schedule();
@@ -532,7 +589,6 @@
       const button = event.target.closest("[data-session]");
       if (button) { modal.close(); switchView("sessions", button.dataset.session, state.focus); }
     });
-    document.querySelector("#session-refresh").addEventListener("click", () => void loadSessions(archive.index));
     document.querySelector("#session-back").addEventListener("click", () => void loadSessions(archive.index));
     sessionReveal.addEventListener("click", () => void loadEntry(!archive.visible));
     entryTiming.addEventListener("click", () => void showSessionRequest(selectedEntry));

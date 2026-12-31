@@ -1,7 +1,6 @@
 package mask
 
 const planStyles = `
-#manage-plans{margin-left:auto}
 #plan-modal{padding:0;width:min(890px,calc(100vw - 24px));border-radius:16px}
 #plan-modal>header{margin:0;padding:16px 20px}
 .plan-body{display:grid;grid-template-columns:212px minmax(0,1fr)}

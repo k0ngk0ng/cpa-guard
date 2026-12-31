@@ -39,9 +39,24 @@ func TestAuditBrowserSessions(t *testing.T) {
 	run("fill", "#password", "admin-test-password")
 	run("click", `form[action="/guard/login"] button`)
 	run("wait", "#guard-rows")
+	for _, width := range []string{"1280", "390", "320"} {
+		run("set", "viewport", width, "900")
+		run("eval", `window.refreshButton=document.querySelector("#view-refresh");window.refreshBox=window.refreshButton.getBoundingClientRect();true`)
+		for _, view := range []string{"keys", "sessions", "requests"} {
+			run("click", `[data-view="`+view+`"]`)
+			run("eval", `{
+				const button=document.querySelector("#view-refresh");
+				const box=button.getBoundingClientRect();
+				if(button!==window.refreshButton || !button.checkVisibility() || Math.abs(box.left-window.refreshBox.left)>1 || Math.abs(box.top-window.refreshBox.top)>1 || document.body.scrollWidth>innerWidth)throw Error("refresh moved or overflowed");
+			}true`)
+		}
+	}
 	run("set", "viewport", "1280", "900")
 	run("click", `[data-view="sessions"]`)
 	run("wait", "#session-rows button")
+	run("eval", `window.oldRow=document.querySelector("#session-rows button");true`)
+	run("click", "#view-refresh")
+	run("wait", "--fn", `!window.oldRow.isConnected && document.querySelector("#session-rows button")!==null`)
 	checkTime := func(selector string) {
 		t.Helper()
 		run("wait", selector)
@@ -51,6 +66,9 @@ func TestAuditBrowserSessions(t *testing.T) {
 	run("screenshot", filepath.Join(artifacts, "guard-sessions.png"))
 	run("click", "#session-rows button")
 	run("wait", "#session-history article")
+	run("eval", `window.oldEntry=document.querySelector("#session-history article");window.oldSession=document.querySelector("#session-title").textContent;true`)
+	run("click", "#view-refresh")
+	run("wait", "--fn", `!window.oldEntry.isConnected && document.querySelector("#session-history article")!==null && document.querySelector("#session-title").textContent===window.oldSession`)
 	checkTime("#session-history article time")
 	run("eval", `if (!document.querySelector("#session-history").innerText.includes("Thread main-thread") || !document.querySelector("#session-history").innerText.includes("Turn turn-1")) throw Error("missing Thread/Turn labels");true`)
 	run("eval", `if(document.body.textContent.includes("夜莺计划"))throw Error("revealed by default");true`)

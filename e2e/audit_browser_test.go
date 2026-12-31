@@ -13,6 +13,102 @@ import (
 	"time"
 )
 
+func openGuardBrowser(t *testing.T, cli string, f *fixture) (func(...string), string) {
+	t.Helper()
+	directory := filepath.Dir(f.configPath)
+	configPath := filepath.Join(directory, "browser.json")
+	if err := os.WriteFile(configPath, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := exec.Command(cli, "session", "id", "--scope", "worktree", "--prefix", "mask-admin-e2e").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := strings.TrimSpace(string(identity))
+	base := []string{"--session", session}
+	t.Cleanup(func() { exec.Command(cli, append(base, "close")...).Run() })
+	run := func(arguments ...string) {
+		t.Helper()
+		command := exec.Command(cli, append(append([]string(nil), base...), arguments...)...)
+		if output, err := command.CombinedOutput(); err != nil {
+			snapshot, _ := exec.Command(cli, append(append([]string(nil), base...), "snapshot")...).CombinedOutput()
+			t.Fatalf("browser command failed: %v %s %s", arguments, output, snapshot)
+		}
+	}
+	run("--config", configPath, "--profile", filepath.Join(directory, "browser-profile"), "--download-path", filepath.Join(directory, "downloads"), "--no-webmcp", "--args", "--disable-gpu", "open", f.url+"/healthz")
+	artifacts := os.Getenv("PAGOR_MASK_TEST_ARTIFACTS")
+	if artifacts == "" {
+		t.Fatal("missing artifact directory")
+	}
+	run("open", f.url+"/guard/")
+	run("wait", `input[name="password"]`)
+	run("screenshot", "--full", filepath.Join(artifacts, "guard-login.png"))
+	run("fill", `input[name="password"]`, "admin-test-password")
+	run("click", `form[action="/guard/login"] button`)
+	run("wait", "#guard-rows")
+	run("set", "viewport", "1280", "900")
+	return run, artifacts
+}
+
+func TestAuditBrowserKeyRefresh(t *testing.T) {
+	cli := os.Getenv("CPA_GUARD_TEST_BROWSER")
+	if cli == "" {
+		t.Skip("make test-admin-ui enables the browser")
+	}
+	const key = "browser-refresh-key"
+	f := startUnified(t, quotaAdmin, func(w http.ResponseWriter, r *http.Request) {
+		webSocketEcho(t, w, r, nil)
+	})
+	_, csrf := listedKeys(t, f)
+	if n := postKeySettings(t, f, map[string]any{"key": key, "concurrency": 2}, csrf); n != 200 {
+		t.Fatal(n)
+	}
+	run, artifacts := openGuardBrowser(t, cli, f)
+	run("select", `select[name="refresh"]`, "0")
+	run("click", `[data-view="keys"]`)
+	run("wait", "#key-rows [data-edit-key]")
+	active := func(want int) {
+		t.Helper()
+		run("wait", "--timeout", "7500", "--fn", fmt.Sprintf(`document.querySelector('#key-rows td[data-label="当前并发"]')?.textContent==='%d'`, want))
+	}
+	open := func() func() {
+		t.Helper()
+		conn, reader, res := openWebSocket(t, f, "/v1/responses", key, nil, nil)
+		requireWebSocketUpgrade(t, res, 1)
+		readWebSocketFrame(t, reader)
+		return func() { conn.Close() }
+	}
+	active(0)
+	closeFirst := open()
+	active(1)
+	run("eval", `if(document.querySelector("#guard-stats dd").textContent!=="1"||!document.querySelector("#key-updated").dateTime)throw Error("stale request count or refresh time");true`)
+	run("screenshot", filepath.Join(artifacts, "guard-concurrency-live.png"))
+	run("click", "#key-rows [data-edit-key]")
+	run("fill", "#key-form input[name=label]", "未保存的修改")
+	closeFirst()
+	active(0)
+	run("eval", `if(!document.querySelector('#key-modal').open || document.querySelector('#key-form input[name=label]').value!=='未保存的修改')throw Error('refresh discarded draft');true`)
+	run("click", `button[data-close="key-modal"]`)
+	run("select", "#key-refresh-interval", "0")
+	closeSecond := open()
+	run("click", "#view-refresh")
+	active(1)
+	run("eval", `if(document.querySelector("#guard-stats dd").textContent!=="2")throw Error("manual refresh left stale request count");true`)
+	run("set", "viewport", "390", "844")
+	run("screenshot", filepath.Join(artifacts, "guard-concurrency-mobile.png"))
+	closeSecond()
+	run("select", "#key-refresh-interval", "60")
+	run("eval", `document.dispatchEvent(new Event('visibilitychange'));true`)
+	active(0)
+	run("click", `[data-view="requests"]`)
+	run("eval", `if(document.querySelector('select[name=refresh]').value!=='0')throw Error('request interval changed');true`)
+	run("click", `[data-view="keys"]`)
+	run("eval", `if(document.querySelector('#key-refresh-interval').value!=='60'||document.body.scrollWidth>innerWidth)throw Error('lost key interval or overflow');true`)
+	if f.requests.Load() != 2 {
+		t.Fatal("refresh reached the upstream", f.requests.Load())
+	}
+}
+
 func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	cli := os.Getenv("CPA_GUARD_TEST_BROWSER")
 	if cli == "" {
@@ -62,38 +158,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	directory := filepath.Dir(f.configPath)
-	configPath := filepath.Join(directory, "browser.json")
-	if err := os.WriteFile(configPath, []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := exec.Command(cli, "session", "id", "--scope", "worktree", "--prefix", "mask-admin-e2e").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	session := strings.TrimSpace(string(identity))
-	base := []string{"--session", session}
-	t.Cleanup(func() { exec.Command(cli, append(base, "close")...).Run() })
-	run := func(arguments ...string) {
-		t.Helper()
-		command := exec.Command(cli, append(append([]string(nil), base...), arguments...)...)
-		if output, err := command.CombinedOutput(); err != nil {
-			snapshot, _ := exec.Command(cli, append(append([]string(nil), base...), "snapshot")...).CombinedOutput()
-			t.Fatalf("browser command failed: %v %s %s", arguments, output, snapshot)
-		}
-	}
-	run("--config", configPath, "--profile", filepath.Join(directory, "browser-profile"), "--download-path", filepath.Join(directory, "downloads"), "--no-webmcp", "--args", "--disable-gpu", "open", f.url+"/healthz")
-	artifacts := os.Getenv("PAGOR_MASK_TEST_ARTIFACTS")
-	if artifacts == "" {
-		t.Fatal("missing artifact directory")
-	}
-	run("open", f.url+"/guard/")
-	run("wait", `input[name="password"]`)
-	run("screenshot", "--full", filepath.Join(artifacts, "guard-login.png"))
-	run("fill", `input[name="password"]`, "admin-test-password")
-	run("click", `form[action="/guard/login"] button`)
-	run("wait", "#guard-rows")
-	run("set", "viewport", "1280", "900")
+	run, artifacts := openGuardBrowser(t, cli, f)
 	checkVersion := func() {
 		t.Helper()
 		run("eval", `{const version=document.querySelector('header #guard-version');if(!version?.innerText.trim()||!version.checkVisibility()||version.getBoundingClientRect().right>innerWidth||document.body.scrollWidth>innerWidth)throw Error('dashboard version missing or overflowing');}true`)
