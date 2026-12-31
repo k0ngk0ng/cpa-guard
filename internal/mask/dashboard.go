@@ -111,6 +111,7 @@ code{font-size:.88rem;overflow-wrap:anywhere}
 .empty td{text-align:center;padding:28px;color:var(--soft)}
 dialog{width:min(1120px,calc(100vw - 24px));max-width:none;max-height:92dvh;overflow:auto;padding:20px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px}
 dialog::backdrop{background:#06181180}
+#request-modal{max-height:calc(100dvh - 32px)}
 dialog header{margin-bottom:16px}
 .meta>div{flex-wrap:wrap;gap:6px 12px;overflow-wrap:anywhere}
 .meta p{overflow-wrap:anywhere;margin-top:5px}
@@ -118,24 +119,30 @@ dialog header{margin-bottom:16px}
 .requested-model code{color:var(--accent);font-size:1rem;font-weight:600;user-select:all}
 .meta .rejection{display:block;margin-top:12px;padding:9px 12px;border-left:3px solid var(--warn);background:var(--paper);border-radius:4px}
 .rejection strong{margin-right:10px;color:var(--warn)}
-.summary{display:grid;grid-template-columns:repeat(4,1fr);padding:15px 0;background:var(--paper);border:1px solid var(--line);border-radius:9px;margin:18px 0}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);padding:12px 0;background:var(--paper);border:1px solid var(--line);border-radius:9px;margin:14px 0}
 .summary>div{padding:0 18px}
 .summary>div+div{border-left:1px solid var(--line)}
 .summary dd{font-size:1.38rem;margin-top:3px;letter-spacing:-.02em}
 .summary>div:first-child dd{color:var(--accent)}
 .summary .muted{font-size:1rem;color:var(--soft);font-weight:400;line-height:2.07rem}
-.steps{display:flex;list-style:none;margin:0;padding:0;gap:12px}
-.steps li{flex:1;position:relative;padding-top:18px}
-.steps li:before,.steps li:not(:last-child):after{content:"";position:absolute;background:var(--line);top:5px;height:2px;left:0;width:calc(100% + 12px)}
-.steps li:before{top:1px;height:10px;width:10px;border-radius:50%;background:var(--accent);z-index:1}
-.steps li.stopped:before{background:var(--warn)}
-.steps li.stopped strong{color:var(--warn)}
-.steps strong,.steps time,.steps small{display:block}
+.steps{list-style:none;margin:0;padding:0}
+.step-head,.steps li{display:grid;grid-template-columns:9rem 6.6rem minmax(0,1fr) 12rem;column-gap:16px;align-items:center}
+.step-head h3{grid-column:1/3;margin:0}
+.step-head{padding-bottom:7px;border-bottom:1px solid var(--line)}
+.scale{display:flex;justify-content:space-between;color:var(--soft);font-size:.82rem;font-variant-numeric:tabular-nums}
+.steps li{min-height:27px}
+.steps li:hover{background:var(--paper)}
 .steps strong{font-size:.94rem;font-weight:550}
-.steps time{font-size:.88rem;margin:2px 0 5px}
-.steps small{font-variant-numeric:tabular-nums}
+.steps time{font-size:.88rem}
+.steps small{font-variant-numeric:tabular-nums;text-align:right}
 .steps b{color:var(--ink);font-weight:550;white-space:nowrap}
-.correlation,.scroll{margin-top:22px}
+.track{position:relative;align-self:stretch;color:var(--accent);background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat,linear-gradient(to right,var(--line) 1px,transparent 1px) left/25% 100%;box-shadow:1px 0 var(--line)}
+.track:before,.point{position:absolute;top:50%;background:currentColor}
+.track:before{content:"";left:var(--from);right:calc(100% - var(--at));height:4px;transform:translateY(-50%);opacity:.48}
+.point{left:var(--at);transform:translate(-50%,-50%);width:9px;height:9px;border:2px solid currentColor;border-radius:50%}
+.current .point{background:var(--card)}
+.steps .stopped :is(strong,.track){color:var(--warn)}
+.correlation,.scroll{margin-top:16px}
 .correlation table{font-size:.86rem}
 .correlation td{font-variant-numeric:tabular-nums}
 .correlation code{user-select:all}
@@ -213,12 +220,13 @@ dialog header{gap:6px}
 .summary>div{padding:0 10px}
 .summary>div:nth-child(3){border-left:none}
 .summary dd{font-size:1.14rem}
-.steps{flex-direction:column;gap:0}
-.steps li{display:grid;grid-template-columns:1fr auto;align-items:center;padding:0 0 12px 18px}
-.steps time{margin:0}
-.steps small{grid-column:1/-1;margin-top:2px}
-.steps li:not(:last-child):after{left:4px;width:2px;height:100%}
-.steps li:before{top:5px}
+.step-head{display:block;border:0;padding-bottom:0}
+.step-head h3{margin-bottom:6px}
+.steps li{grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;padding:6px 0;row-gap:3px}
+.steps time{grid-column:3;grid-row:1}
+.steps small{grid-column:2;grid-row:1}
+.steps .track{grid-column:1/-1;grid-row:2;height:10px}
+.scale,.track{margin-inline:5px}
 .correlation,.scroll{margin-top:14px}
 .correlation time{font-size:.8rem}
 .key-form{grid-template-columns:1fr}
@@ -342,12 +350,6 @@ const dashboardRows = `
 `
 
 const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{clock .}}</time>{{end}}
-{{define "mask-steps"}}
-{{if not .MaskStartedAt.IsZero}}
-<li><strong>开始脱敏</strong>{{template "timestamp" .MaskStartedAt}}{{if not .MaskProcessed}}<small>处理中</small>{{end}}</li>
-{{if .MaskProcessed}}<li><strong>{{if .Bypass}}脱敏透传{{else}}脱敏完成{{end}}</strong>{{template "timestamp" .MaskFinishedAt}}<small>{{if .Bypass}}{{if eq .Bypass "processing_limit"}}超出处理上限{{else if eq .Bypass "processing_failure"}}处理失败{{else}}格式不支持{{end}}{{else if .Masked}}已替换{{else if .Warned}}仅提醒{{else}}未命中{{end}}</small></li>{{end}}
-{{end}}
-{{end}}
 {{define "timing"}}
 <div class="timeline">
 <dl class="summary">
@@ -361,30 +363,14 @@ const dashboardDetails = `{{define "timestamp"}}<time title="{{stamp .}}">{{cloc
 {{end}}
 <div><dt>Mask 处理</dt>{{if .MaskProcessed}}<dd>{{seconds .MaskDuration}}</dd>{{else}}<dd class="muted">{{if or .Completed .Attempts}}未执行{{else}}—{{end}}</dd>{{end}}</div>
 </dl>
-<h3>请求时间线 · {{zoneLabel}}</h3>
+<div class="step-head"><h3>请求时间线 · {{zoneLabel}}</h3><div class="scale" aria-hidden="true"><span>0 秒</span><span>{{seconds .Duration}}</span></div></div>
 <ol class="steps">
-<li><strong>收到用户请求</strong>{{template "timestamp" .Time}}</li>
-{{if not .WebSocket}}{{template "mask-steps" .}}{{end}}
-{{if .Attempts}}
-<li><strong>首次提交上游</strong>{{template "timestamp" .SubmittedAt}}<small>提交前 <b>{{interval .Time .SubmittedAt}}</b></small></li>
-{{if not .UpstreamResponseAt.IsZero}}
-<li><strong>收到上游响应头</strong>{{template "timestamp" .UpstreamResponseAt}}<small>{{if gt (len .Attempts) 1}}含重试{{else}}等待响应头{{end}} <b>{{interval .SubmittedAt .UpstreamResponseAt}}</b></small></li>
-{{else if not .Completed}}<li><strong>{{reason .}}</strong><small>累计等待 <b>{{seconds .HeaderWait}}</b></small></li>{{end}}
-{{end}}
-{{if .WebSocket}}
-<li><strong>WebSocket 已连接</strong>{{template "timestamp" .ReturnedAt}}</li>
-{{template "mask-steps" .}}
-{{if .LastWebSocketEvent}}<li><strong>最近事件</strong>{{template "timestamp" .LastWebSocketEventAt}}<small>{{.LastWebSocketEvent}}</small></li>{{end}}
-{{if .Completed}}<li{{if .Interrupted}} class="stopped"{{end}}><strong>{{if .Interrupted}}连接中断{{else}}连接已关闭{{end}}</strong>{{template "timestamp" .CompletedAt}}</li>{{end}}
-{{else}}
-{{if not .ReturnedAt.IsZero}}
-<li><strong>开始回传</strong>{{template "timestamp" .ReturnedAt}}
-{{if not .UpstreamResponseAt.IsZero}}<small>响应头到回传 <b>{{interval .UpstreamResponseAt .ReturnedAt}}</b></small>{{end}}</li>
-{{end}}
-{{if .Completed}}
-<li{{if .Interrupted}} class="stopped"{{end}}><strong>{{if .ReturnedAt.IsZero}}{{reason .}}{{else if .Interrupted}}回传中断{{else}}发送完成{{end}}</strong>{{template "timestamp" .CompletedAt}}
-{{if not .ReturnedAt.IsZero}}<small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small>{{end}}</li>
-{{else if not .ReturnedAt.IsZero}}<li><strong>回传中</strong><small>回传耗时 <b>{{seconds .ReturnDuration}}</b></small></li>{{end}}
+{{range .Timeline}}
+<li{{if .Stopped}} class="stopped"{{else if .Current}} class="current"{{end}}>
+<strong>{{.Label}}</strong>{{template "timestamp" .Time}}
+<span class="track" aria-hidden="true" style="--from:{{printf "%.5f" .From}}%;--at:{{printf "%.5f" .At}}%"><span class="point"></span></span>
+{{if .Note}}<small>{{.Note}}{{if .Value}} <b>{{.Value}}</b>{{end}}</small>{{end}}
+</li>
 {{end}}
 </ol>
 {{if not .RestoreFirstAt.IsZero}}<div class="restore-times"><span>首次还原{{template "timestamp" .RestoreFirstAt}}</span>{{if not (.RestoreLastAt.Equal .RestoreFirstAt)}}<span>{{if .Completed}}最后还原{{else}}最近还原{{end}}{{template "timestamp" .RestoreLastAt}}</span>{{end}}</div>{{end}}

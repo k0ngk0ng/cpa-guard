@@ -12,6 +12,8 @@ The version next to **Guard** identifies the process serving the dashboard. Run 
 
 Under [Key 管理](docs/masking.md#key-状态与限速), select **添加 Key** to configure an existing API key before its first request. Enter the full key over HTTPS and optionally set a name, status, credit plan, RPM and concurrency limits. Guard saves the policy locally. CPA still manages credentials and authentication.
 
+Clients can query `GET /v1/models` even when all concurrency slots for their key are in use. Model discovery uses no per-key concurrency slot. RPM, access rules, credit limits and the server-wide `max_inflight` limit still apply.
+
 Open **额度规则** to save weekly and monthly Credit limits with model multipliers. Assign one rule to multiple keys to share the settings. Each key has its own usage and top-ups. The default rates are 1 Credit per Luna token, 20 per Sol token and 80 per Astra token. Other models cost 1 unless overridden. Enter a limit such as `160M` to preview how many tokens it buys for each model. The dashboard displays 160,000,000 Luna tokens, 8,000,000 Sol tokens and 2,000,000 Astra tokens for this example.
 
 Credit limits, top-ups, rates and counters use signed 64-bit integers. Amounts accept shortcuts such as `500K`, `1.5M` and `1B`. The dashboard groups counts with commas. The administration API returns Credit values above 9,007,199,254,740,991 as decimal strings to preserve all digits in JavaScript.

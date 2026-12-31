@@ -93,6 +93,7 @@ func TestGuardTimingRecordsActualRequestBoundaries(t *testing.T) {
 		t.Fatal(n, out)
 	}
 	page := adminQuery(t, f, "")
+	checkTimelineScale(t, page)
 	check(t, page, "收到用户请求", "首次提交上游", "收到上游响应头", "开始回传", "发送完成", "总耗时", "上游耗时", "等待响应头", "Mask 处理")
 	logs, err := os.ReadFile(filepath.Join(filepath.Dir(f.logPath), "stdout.log"))
 	if err != nil {

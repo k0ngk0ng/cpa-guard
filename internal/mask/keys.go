@@ -225,7 +225,7 @@ func (control *KeyControls) CheckAccess(id string) *KeyLimit {
 	return control.accessLimit(id)
 }
 
-func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
+func (control *KeyControls) Acquire(key string, countConcurrency bool) (func(), *KeyLimit) {
 	if key == "" {
 		return func() {}, nil
 	}
@@ -238,11 +238,11 @@ func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 	}
 	rule := control.rules[id]
 	state := control.states[id]
-	if state == nil {
+	if state == nil && (countConcurrency || rule.RPM > 0) {
 		state = &keyRuntime{}
 		control.states[id] = state
 	}
-	if rule.Concurrency > 0 && state.active >= rule.Concurrency {
+	if countConcurrency && rule.Concurrency > 0 && state.active >= rule.Concurrency {
 		control.mu.Unlock()
 		return nil, &KeyLimit{Status: 429, Outcome: "key_concurrency_limited", AdminReason: "此 Key 已达到并发上限。"}
 	}
@@ -262,6 +262,10 @@ func (control *KeyControls) Acquire(key string) (func(), *KeyLimit) {
 			*bucket = keyBucket{second: now}
 		}
 		bucket.count++
+	}
+	if !countConcurrency {
+		control.mu.Unlock()
+		return func() {}, nil
 	}
 	state.active++
 	control.mu.Unlock()

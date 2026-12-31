@@ -4,16 +4,55 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func checkTimelineScale(t *testing.T, page string) {
+	t.Helper()
+	_, tail, found := strings.Cut(page, `<ol class="steps">`)
+	steps, _, _ := strings.Cut(tail, "</ol>")
+	times := regexp.MustCompile(`<time title="([^"]+)"`).FindAllStringSubmatch(html.UnescapeString(steps), -1)
+	points := regexp.MustCompile(`--from:([0-9.]+)%;--at:([0-9.]+)%`).FindAllStringSubmatch(steps, -1)
+	if !found || len(times) < 2 || len(points) != len(times) || len(points) != strings.Count(steps, "<li") {
+		t.Fatalf("missing timeline events or positions: %d timestamps, %d points", len(times), len(points))
+	}
+	stamps := make([]time.Time, len(times))
+	for i, match := range times {
+		var err error
+		stamps[i], err = time.Parse(time.RFC3339Nano, match[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	total := stamps[len(stamps)-1].Sub(stamps[0])
+	previous := 0.0
+	for i, match := range points {
+		from, err := strconv.ParseFloat(match[1], 64)
+		at, parseErr := strconv.ParseFloat(match[2], 64)
+		if err != nil || parseErr != nil || from != previous || at < from || at > 100 {
+			t.Fatalf("invalid timeline segment %d: %f to %f after %f", i, from, at, previous)
+		}
+		elapsed := stamps[i].Sub(stamps[0])
+		if math.Abs(float64(elapsed)-float64(total)*at/100) > float64(50*time.Microsecond)+float64(total)/100000 {
+			t.Fatalf("point %d at %.5f%% disagrees with elapsed %v of %v", i, at, elapsed, total)
+		}
+		previous = at
+	}
+	if total > 0 && previous != 100 {
+		t.Fatal("timeline does not reach the snapshot or finish time", previous)
+	}
+}
 
 type timingLog struct {
 	Event               string
@@ -77,6 +116,7 @@ func TestGuardCancelledStreamTiming(t *testing.T) {
 	}
 	time.Sleep(40 * time.Millisecond)
 	live := adminQuery(t, f, "")
+	checkTimelineScale(t, live)
 	if strings.Contains(live, "发送完成") || strings.Contains(live, "网络错误") || !strings.Contains(live, "回传中") {
 		t.Error("live request has a terminal state")
 	}
@@ -87,6 +127,7 @@ func TestGuardCancelledStreamTiming(t *testing.T) {
 		t.Fatal("interrupted HTTP 200 stream marked complete or body time lost", log)
 	}
 	page := adminQuery(t, f, "")
+	checkTimelineScale(t, page)
 	check(t, page, "客户端取消", "回传中断", "已脱敏", cpaRow(1, cpaRequestOne), "200")
 	if strings.Contains(page, "发送完成") || strings.Contains(page, "处理中") || strings.Contains(page, "普通转发") || strings.Contains(page, "client_cancelled") {
 		t.Fatal("cancelled stream is reported as normal or unfinished")
@@ -120,6 +161,7 @@ func TestGuardWaitingAndCancelledBeforeHeaders(t *testing.T) {
 		t.Fatal("request never reached upstream")
 	}
 	live := adminQuery(t, f, "")
+	checkTimelineScale(t, live)
 	if !strings.Contains(live, "等待响应头") || strings.Contains(live, "网络错误") || strings.Contains(live, "发送完成") {
 		t.Error("pending attempt misreported as failed")
 	}
@@ -164,6 +206,7 @@ func TestGuardUpstreamTimingExcludesRetryGaps(t *testing.T) {
 		t.Fatal("aggregates do not match the timestamps", log)
 	}
 	page := adminQuery(t, f, "")
+	checkTimelineScale(t, page)
 	check(t, page, "上游耗时", "等待响应头", "重试间隔", "读取响应", "回传耗时", "提交前", "响应头到回传", fmt.Sprintf("%.3f 秒", log.Upstream/1000), fmt.Sprintf("%.3f 秒", log.Wait/1000))
 	if strings.Contains(page, " ms") {
 		t.Fatal("dashboard still uses milliseconds")

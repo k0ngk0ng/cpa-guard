@@ -219,6 +219,7 @@ func TestWebSocketJournal(t *testing.T) {
 		row, _, _ := strings.Cut(feed.RowsHTML, "</tr>")
 		check(t, row, state, fmt.Sprintf(`data-completed="%t"`, closed))
 		check(t, feed.FocusHTML, "HTTP 101", state, "WebSocket 已连接", "握手耗时", "连接时长", event)
+		checkTimelineScale(t, feed.FocusHTML)
 		for _, text := range []string{"回传", "发送完成", "读取响应", "private-turn-data"} {
 			if strings.Contains(feed.RowsHTML+feed.FocusHTML, text) {
 				t.Fatalf("unexpected %q in WebSocket journal", text)

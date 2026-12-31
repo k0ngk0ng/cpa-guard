@@ -98,6 +98,23 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 		t.Helper()
 		run("eval", `{const version=document.querySelector('header #guard-version');if(!version?.innerText.trim()||!version.checkVisibility()||version.getBoundingClientRect().right>innerWidth||document.body.scrollWidth>innerWidth)throw Error('dashboard version missing or overflowing');}true`)
 	}
+	checkTimeline := func() {
+		t.Helper()
+		run("eval", `{
+			const steps = [...document.querySelectorAll("#request-details .steps li")];
+			if (steps.length < 2) throw Error("missing timeline");
+			const first = steps[0].querySelector(".track").getBoundingClientRect();
+			for (const step of steps) {
+				const track = step.querySelector(".track");
+				const bounds = track.getBoundingClientRect();
+				const dot = track.querySelector(".point").getBoundingClientRect();
+				const percent = parseFloat(track.style.getPropertyValue("--at"));
+				const x = first.left + first.width * percent / 100;
+				if (!Number.isFinite(x) || !dot.width || first.width < 140 || Math.abs(bounds.left-first.left)>1 || Math.abs(bounds.width-first.width)>1 || Math.abs(dot.left+dot.width/2-x)>1) throw Error("event position does not match timeline scale");
+				if (step.querySelector("strong").getBoundingClientRect().right > step.querySelector("time").getBoundingClientRect().left || step.scrollWidth>step.clientWidth) throw Error("timeline labels overlap or overflow");
+			}
+		}true`)
+	}
 	checkVersion()
 	run("eval", fmt.Sprintf(`if(document.body.textContent.includes(%q)||document.querySelectorAll('#guard-rows>tr[data-request-id]').length!==9)throw Error('all-request table missing');true`, original))
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-table-desktop.png"))
@@ -109,6 +126,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("select", `select[name="refresh"]`, "5")
 	run("click", `button[data-open]`)
 	run("wait", `#request-modal[open]`)
+	checkTimeline()
 	run("eval", `if(!document.querySelector('#request-details').innerText.includes('等待响应头')||!document.querySelector('#guard-rows').innerText.includes('秒')||document.querySelector('#request-details').innerText.includes(' ms'))throw Error('timings missing');true`)
 	run("eval", `window.guardModal=document.querySelector('#request-modal');window.guardDocument=document;true`)
 	if n, _ := ask(t, f, original, "browser-test-key"); n != 200 {
@@ -119,6 +137,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("click", `button[data-refresh-detail]`)
 	run("wait", "--fn", `document.querySelector('main').getAttribute('aria-busy')==='false'`)
 	run("eval", fmt.Sprintf(`if(!window.guardModal.open||![...document.querySelectorAll('#request-details a')].some(a=>new URL(a.href).searchParams.get('request_id')===%q))throw Error('manual refresh lost dialog or usage link');true`, cpaRequestOne))
+	run("screenshot", filepath.Join(artifacts, "guard-timeline.png"))
 	run("click", `#request-details button[aria-label="查看完整原值"]`)
 	run("wait", `#request-details button[aria-label="隐藏完整原值"]`)
 	run("eval", fmt.Sprintf(`if(!document.querySelector('#request-details').textContent.includes(%q)||document.querySelector('main').dataset.guardPaused!=='true')throw Error('reveal or refresh pause failed');true`, original))
@@ -126,6 +145,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	run("click", `#request-details button[aria-label="隐藏完整原值"]`)
 	run("eval", fmt.Sprintf(`if(document.querySelector('#request-details').textContent.includes(%q)||!window.guardModal.open||document.querySelector('main').dataset.guardPaused!=='false')throw Error('hide did not restore live dialog');true`, original))
 	run("set", "viewport", "390", "844")
+	checkTimeline()
 	run("eval", `if(document.body.scrollWidth>innerWidth||window.guardModal.scrollWidth>window.guardModal.clientWidth)throw Error('mobile overflow');true`)
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-detail-mobile.png"))
 	run("click", `button[data-close="request-modal"]`)
@@ -311,6 +331,7 @@ func TestAuditBrowserRevealAndCPACorrelation(t *testing.T) {
 	res.Body.Close()
 	run("click", `button[data-refresh-detail]`)
 	run("wait", "--fn", `document.querySelector('#request-details').innerText.includes('客户端取消')`)
+	checkTimeline()
 	run("eval", `if(!document.querySelector('#request-details').innerText.includes('回传中断')||document.querySelector('#request-details').innerText.includes('发送完成'))throw Error('cancelled transfer marked complete');true`)
 	run("screenshot", "--full", filepath.Join(artifacts, "guard-cancelled.png"))
 	run("click", `button[data-close="request-modal"]`)

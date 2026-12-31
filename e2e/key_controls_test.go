@@ -20,7 +20,7 @@ const genericLimitFrame = `{"error":{"message":"Too Many Requests","type":"cpa_g
 type keyItem struct {
 	ID, MaskedKey, Label                                 string
 	Enabled, Locked                                      bool
-	RPM, Concurrency                                     int
+	RPM, Concurrency, Active                             int
 	TokenQuota, TokensUsed                               int64
 	TokenTopUp, TokenLimit                               int64
 	TokenResetDay                                        int
@@ -345,6 +345,105 @@ func TestGuardKeyConcurrencyReleasesAfterStream(t *testing.T) {
 	res.Body.Close()
 	if n, _ := ask(t, f, "hello", key); n != 200 {
 		t.Fatal("concurrency slot leaked", n)
+	}
+}
+
+func catalogRequest(t *testing.T, f *fixture, key, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("GET", f.url+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestGuardKeyCatalogDuringWebSocket(t *testing.T) {
+	const key = "catalog-during-socket"
+	f := startUnified(t, quotaAdmin+"\n[models.hidden]\nallow_keys=[]", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/responses" {
+			webSocketEcho(t, w, r, nil)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"public"},{"id":"hidden"}]}`)
+	})
+	_, csrf := listedKeys(t, f)
+	if n := postKeySettings(t, f, map[string]any{"key": key, "concurrency": 1}, csrf); n != 200 {
+		t.Fatal(n)
+	}
+	conn, reader, upgrade := openWebSocket(t, f, "/v1/responses", key, nil, nil)
+	requireWebSocketUpgrade(t, upgrade, 1)
+	defer conn.Close()
+	readWebSocketFrame(t, reader)
+	for _, path := range []string{"/v1/models", "/v1/models?client_version=0.74.0"} {
+		res := catalogRequest(t, f, key, path)
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 200 || !bytes.Contains(body, []byte("public")) || bytes.Contains(body, []byte("hidden")) {
+			t.Fatalf("catalog blocked or unfiltered while socket active: %s %d %s %v", path, res.StatusCode, body, err)
+		}
+	}
+	items, _ := listedKeys(t, f)
+	if len(items) != 1 || items[0].Active != 1 {
+		t.Fatal("catalog changed connection count", items)
+	}
+	for _, path := range []string{"/v1/responses", "/v1/models", "/v1/models/alias:generateContent"} {
+		if n, body := send(t, f, path, `{"model":"alias"}`, "Authorization", "Bearer "+key); n != 429 || body != genericLimitBody {
+			t.Fatal("expected generic concurrency rejection for POST", path, n, body)
+		}
+	}
+	_, _, denied := openWebSocket(t, f, "/v1/models", key, nil, nil)
+	body, err := io.ReadAll(denied.Body)
+	denied.Body.Close()
+	if err != nil || denied.StatusCode != 429 || string(body) != genericLimitBody || denied.Header.Get("Retry-After") != "" || f.requests.Load() != 3 {
+		t.Fatal("upgrade bypassed limit or disclosed the cause", denied.StatusCode, string(body), err, f.requests.Load())
+	}
+}
+
+func TestGuardKeySlowCatalogCountsOnlyRPM(t *testing.T) {
+	const key = "catalog-rpm-key"
+	resume := make(chan struct{})
+	defer close(resume)
+	f := startUnified(t, quotaAdmin, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"data":[`)
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-resume:
+			}
+			fmt.Fprint(w, `]}`)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})
+	_, csrf := listedKeys(t, f)
+	if n := postKeySettings(t, f, map[string]any{"key": key, "concurrency": 1, "rpm": 2}, csrf); n != 200 {
+		t.Fatal(n)
+	}
+	res := catalogRequest(t, f, key, "/v1/models?client_version=0.74.0")
+	defer res.Body.Close()
+	if _, err := io.ReadFull(res.Body, make([]byte, 1)); err != nil || res.StatusCode != 200 {
+		t.Fatal("catalog did not start", res.StatusCode, err)
+	}
+	items, _ := listedKeys(t, f)
+	if len(items) != 1 || items[0].Active != 0 {
+		t.Error("unfinished catalog counted against key concurrency", items)
+	}
+	if n, body := ask(t, f, "generate", key); n != 200 {
+		t.Fatal("catalog held a generation slot", n, body)
+	}
+	limited := catalogRequest(t, f, key, "/v1/models")
+	defer limited.Body.Close()
+	body, err := io.ReadAll(limited.Body)
+	if err != nil || limited.StatusCode != 429 || string(body) != genericLimitBody || f.requests.Load() != 2 {
+		t.Fatal("catalog did not honor RPM", limited.StatusCode, string(body), err)
 	}
 }
 

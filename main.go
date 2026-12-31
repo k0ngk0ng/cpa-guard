@@ -895,7 +895,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.release()
-	releaseKey, keyLimit := p.cfg.KeyControls.Acquire(key)
+	modelCatalog := r.Method == http.MethodGet && r.URL.Path == "/v1/models" && !isWebSocketRequest(r)
+	releaseKey, keyLimit := p.cfg.KeyControls.Acquire(key, !modelCatalog)
 	if keyLimit != nil {
 		rejectKey(keyLimit)
 		return
